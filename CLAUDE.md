@@ -15,7 +15,8 @@
 
 ## Layout
 - `data/` — raw/downloaded and generated data files (git-ignored, except `selected_vms.csv` and `trace_metadata.json`, which pin the VM picks and timestamp anchor).
-- `scripts/` — Python scripts for download, generation, and ingestion into ADX.
+- `scripts/` — Python scripts for download, generation, ingestion into ADX, and the daily forecast pipeline.
+- `.github/workflows/` — scheduled daily forecast pipeline.
 - `kql/` — KQL table definitions, forecasting queries, and functions.
 - `grafana/` — data source provisioning and dashboard JSON.
 
@@ -29,13 +30,19 @@
 
 We work phase by phase; don't jump ahead unless asked.
 
-**Status:** Phases 1–3 complete. `ForecastDB` holds VmCpu (86,332 rows, 10 VMs, 2026-11-03 → 2026-12-03 UTC), VmInfo (10) and DbSize (900; 5 databases × 180 days). Stored functions `ForecastVmCpu`, `ForecastDbSize`, `DbDaysUntilFull` exist in `ForecastDB` (folder `Forecast`) and are verified. **Next: Phase 4 (Precompute).**
+**Status:** Phases 1–3 complete. `ForecastDB` holds VmCpu (86,332 rows, 10 VMs, 2026-11-03 → 2026-12-03 UTC), VmInfo (10) and DbSize (900; 5 databases × 180 days). Stored functions `ForecastVmCpu`, `ForecastDbSize`, `DbDaysUntilFull` exist in `ForecastDB` (folder `Forecast`) and are verified. Phase 4 files written (`kql/07`, `scripts/{simulate_new_data,run_forecasts,daily_pipeline,adx_common}.py`, `.github/workflows/daily-forecast.yml`); result tables and `Latest*()` functions created; first run `2026-12-03` ingested and verified (720 / 910 / 10 rows). Actions secrets and commit pending.
 
 **Forecasting choices (Phase 3, from `kql/05_backtest.kql`):**
 - CPU: `series_decompose_forecast(series, points, -1, "avg")` (auto seasonality, avg trend). Band = ±1.96 × RMSE of an out-of-sample backtest over the last `horizon` (in-sample residuals understated it).
 - DB: `growth_rate` on all days (line fitted to outlier-cleaned daily increments, summed forward); band ±1.96 × increment stdev × √h. Comparison: `decompose_30d`. growth_rate matches the synthetic generator's structure — re-validate on real data.
 - Functions (`kql/06_create_functions.kql`, folder `Forecast`): `ForecastVmCpu(horizon=3d, step=1h)`, `ForecastDbSize(horizonDays=90, method="growth_rate"|"decompose_30d"|"both")`, `DbDaysUntilFull(horizonDays=90, method=…)`.
 - Query rules: anchor to `max(Timestamp)`, never `now()`; output flat rows (Timestamp, entity, Actual null in future, Forecast, Lower/Upper). `iff()` around `series_decompose_forecast` returns null — compute each method in its own column and pick with `case()`.
+
+**Precompute (Phase 4):**
+- `scripts/daily_pipeline.py` = `simulate_new_data.py` (DbSize days up to today UTC) → wait for landing → `run_forecasts.py`. Viewer app queries, Ingestor app ingests; no admin needed at runtime.
+- Result tables `CpuForecastResults`, `DbForecastResults`, `DbCapacityResults` are append-only (RunId + GeneratedAt), forecast rows only; read via `LatestCpuForecast()` / `LatestDbForecast()` / `LatestDbCapacity()`. Column order lives in both `kql/07_create_forecast_tables.kql` and `TABLES` in `run_forecasts.py` — keep them in sync.
+- Idempotent per UTC day (RunId = date; ingest-by tags `DbSize/sim/<date>`, `Forecast/<table>/<RunId>`); `--force` adds a timestamped run. VmCpu is a static trace and is never extended. Simulator raises CapacityGB ×1.5 from the day size passes 90% of it (logged; capacity read from the latest DbSize row).
+- Workflow: `.github/workflows/daily-forecast.yml`, 06:00 UTC + `workflow_dispatch`; secrets ADX_CLUSTER_URI, ADX_INGEST_URI, AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, INGEST_CLIENT_ID, INGEST_CLIENT_SECRET (optional var ADX_DATABASE).
 
 ## Conventions
 - Python: `.venv` + `requirements.txt`. Scripts: `prepare_azure_vm_trace.py` (resumable), `generate_synthetic_db_growth.py` (seeded), `ingest.py --table VmCpu|VmInfo|DbSize|all` (queued ingestion, deduped by ingest-by tags).

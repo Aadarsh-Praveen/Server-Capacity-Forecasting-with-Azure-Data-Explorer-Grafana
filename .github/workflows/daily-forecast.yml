@@ -1,0 +1,62 @@
+# Phase 4 — daily precompute: simulate new DbSize days, wait for them to land,
+# append today's forecast run to the result tables (scripts/daily_pipeline.py).
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   ADX_CLUSTER_URI, ADX_INGEST_URI, AZURE_TENANT_ID,
+#   AZURE_CLIENT_ID, AZURE_CLIENT_SECRET      (Viewer app: queries)
+#   INGEST_CLIENT_ID, INGEST_CLIENT_SECRET    (Ingestor app: ingestion)
+# Optional repository variable: ADX_DATABASE (default ForecastDB).
+
+name: Daily forecast
+
+on:
+  schedule:
+    - cron: "0 6 * * *"   # 06:00 UTC every day
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Query and print only; ingest nothing"
+        type: boolean
+        default: false
+      force_forecast:
+        description: "Add a forecast run even if today's already exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-forecast
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ADX_CLUSTER_URI: ${{ secrets.ADX_CLUSTER_URI }}
+      ADX_INGEST_URI: ${{ secrets.ADX_INGEST_URI }}
+      ADX_DATABASE: ${{ vars.ADX_DATABASE || 'ForecastDB' }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      INGEST_CLIENT_ID: ${{ secrets.INGEST_CLIENT_ID }}
+      INGEST_CLIENT_SECRET: ${{ secrets.INGEST_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pipeline
+        run: |
+          args=()
+          if [ "${{ inputs.dry_run }}" = "true" ]; then args+=(--dry-run); fi
+          if [ "${{ inputs.force_forecast }}" = "true" ]; then args+=(--force-forecast); fi
+          python scripts/daily_pipeline.py "${args[@]}"

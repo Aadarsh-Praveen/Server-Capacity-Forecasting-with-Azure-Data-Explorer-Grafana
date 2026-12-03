@@ -1,0 +1,125 @@
+// Phase 4 — precomputed forecast tables and "latest run" functions.
+// Run as database admin in the ADX web UI, ONE COMMAND AT A TIME
+// (cursor in the command, Shift+Enter). All commands are idempotent.
+//
+// scripts/run_forecasts.py fills these tables: it queries the Phase 3
+// functions with the Viewer app and ingests the forecast rows (no history)
+// with the Ingestor app. Every run appends rows under a new RunId and
+// GeneratedAt; nothing is overwritten, so past forecasts can later be
+// scored against what actually happened. Column order must match
+// TABLES in scripts/run_forecasts.py.
+
+// ---------------------------------------------------------------------------
+// Tables
+// ---------------------------------------------------------------------------
+
+// 1. Future rows of ForecastVmCpu() (no actuals; those come from VmCpu)
+.create-merge table CpuForecastResults (
+    RunId: string,
+    GeneratedAt: datetime,
+    Timestamp: datetime,
+    VmLabel: string,
+    Forecast: real,
+    Lower: real,
+    Upper: real,
+    PeakForecast: real
+)
+
+// 2. Forecast rows of ForecastDbSize(90, "both"), one series per Method.
+//    Each series includes its day-0 anchor (= last actual size) so the line
+//    joins the history in Grafana.
+.create-merge table DbForecastResults (
+    RunId: string,
+    GeneratedAt: datetime,
+    Timestamp: datetime,
+    ServerName: string,
+    DatabaseName: string,
+    Method: string,
+    Forecast: real,
+    Lower: real,
+    Upper: real,
+    CapacityGB: real
+)
+
+// 3. DbDaysUntilFull(90, "both")
+.create-merge table DbCapacityResults (
+    RunId: string,
+    GeneratedAt: datetime,
+    ServerName: string,
+    DatabaseName: string,
+    Method: string,
+    LatestSizeGB: real,
+    CapacityGB: real,
+    UsedPct: real,
+    DaysUntilFull: int,
+    FullDate: datetime,
+    SizeAtHorizonGB: real,
+    Status: string
+)
+
+// ---------------------------------------------------------------------------
+// Optional: 30-second ingestion batching (as in 01_create_tables.kql)
+// ---------------------------------------------------------------------------
+
+.alter table CpuForecastResults policy ingestionbatching
+```
+{
+    "MaximumBatchingTimeSpan": "00:00:30",
+    "MaximumNumberOfItems": 500,
+    "MaximumRawDataSizeMB": 1024
+}
+```
+
+.alter table DbForecastResults policy ingestionbatching
+```
+{
+    "MaximumBatchingTimeSpan": "00:00:30",
+    "MaximumNumberOfItems": 500,
+    "MaximumRawDataSizeMB": 1024
+}
+```
+
+.alter table DbCapacityResults policy ingestionbatching
+```
+{
+    "MaximumBatchingTimeSpan": "00:00:30",
+    "MaximumNumberOfItems": 500,
+    "MaximumRawDataSizeMB": 1024
+}
+```
+
+// ---------------------------------------------------------------------------
+// Functions: rows of the most recent run only (latest GeneratedAt)
+// ---------------------------------------------------------------------------
+
+.create-or-alter function with (folder = "Forecast", docstring = "CPU forecast rows from the most recent precompute run")
+LatestCpuForecast() {
+    CpuForecastResults
+    | where GeneratedAt == toscalar(CpuForecastResults | summarize max(GeneratedAt))
+}
+
+.create-or-alter function with (folder = "Forecast", docstring = "DB size forecast rows from the most recent precompute run")
+LatestDbForecast() {
+    DbForecastResults
+    | where GeneratedAt == toscalar(DbForecastResults | summarize max(GeneratedAt))
+}
+
+.create-or-alter function with (folder = "Forecast", docstring = "Days-until-full rows from the most recent precompute run")
+LatestDbCapacity() {
+    DbCapacityResults
+    | where GeneratedAt == toscalar(DbCapacityResults | summarize max(GeneratedAt))
+}
+
+// ---------------------------------------------------------------------------
+// Check
+// ---------------------------------------------------------------------------
+
+.show tables
+| where TableName endswith "Results"
+
+.show functions
+| where Folder == "Forecast"
+| project Name, Parameters, DocString
+
+union withsource = TableName CpuForecastResults, DbForecastResults, DbCapacityResults
+| summarize Rows = count(), FirstRun = min(GeneratedAt), LastRun = max(GeneratedAt), Runs = dcount(RunId) by TableName
