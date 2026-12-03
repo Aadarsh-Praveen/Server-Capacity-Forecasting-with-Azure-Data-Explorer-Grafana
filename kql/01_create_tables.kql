@@ -1,0 +1,80 @@
+// Phase 2 — table definitions for ForecastDB.
+// Run as database admin in the ADX web UI (https://dataexplorer.azure.com).
+// Control commands must be run one at a time: place the cursor in a command
+// (or select it) and press Shift+Enter.
+
+// ---------------------------------------------------------------------------
+// Tables
+// ---------------------------------------------------------------------------
+
+// 5-minute CPU utilization readings for the selected Azure Public Dataset V2 VMs.
+.create-merge table VmCpu (
+    Timestamp: datetime,
+    VmId: string,
+    VmLabel: string,
+    MinCpu: real,
+    MaxCpu: real,
+    AvgCpu: real
+)
+
+// One row per selected VM (from the trace's vmtable).
+.create-merge table VmInfo (
+    VmId: string,
+    VmLabel: string,
+    VmCategory: string,
+    CoreBucket: string,
+    MemoryBucket: string
+)
+
+// Daily synthetic database sizes.
+.create-merge table DbSize (
+    Timestamp: datetime,
+    ServerName: string,
+    DatabaseName: string,
+    SizeGB: real,
+    CapacityGB: real
+)
+
+// ---------------------------------------------------------------------------
+// Ingestion batching: seal queued-ingestion batches after 30 seconds
+// (default is 5 minutes) so new data shows up quickly.
+// ---------------------------------------------------------------------------
+
+.alter table VmCpu policy ingestionbatching
+```
+{
+    "MaximumBatchingTimeSpan": "00:00:30",
+    "MaximumNumberOfItems": 500,
+    "MaximumRawDataSizeMB": 1024
+}
+```
+
+.alter table VmInfo policy ingestionbatching
+```
+{
+    "MaximumBatchingTimeSpan": "00:00:30",
+    "MaximumNumberOfItems": 500,
+    "MaximumRawDataSizeMB": 1024
+}
+```
+
+.alter table DbSize policy ingestionbatching
+```
+{
+    "MaximumBatchingTimeSpan": "00:00:30",
+    "MaximumNumberOfItems": 500,
+    "MaximumRawDataSizeMB": 1024
+}
+```
+
+// ---------------------------------------------------------------------------
+// Check
+// ---------------------------------------------------------------------------
+
+.show tables
+
+.show table VmCpu policy ingestionbatching
+
+.show table VmInfo policy ingestionbatching
+
+.show table DbSize policy ingestionbatching

@@ -1,0 +1,48 @@
+// Phase 2 — checks to run after scripts/ingest.py.
+// Run each query on its own in the ADX web UI (cursor in the query, Shift+Enter).
+
+// Row counts per table
+union withsource=TableName VmCpu, VmInfo, DbSize
+| summarize Rows = count() by TableName
+| order by TableName asc
+
+// Time range per table
+union
+    (VmCpu  | summarize MinTimestamp = min(Timestamp), MaxTimestamp = max(Timestamp) | extend TableName = "VmCpu"),
+    (DbSize | summarize MinTimestamp = min(Timestamp), MaxTimestamp = max(Timestamp) | extend TableName = "DbSize")
+| extend Span = MaxTimestamp - MinTimestamp
+| project TableName, MinTimestamp, MaxTimestamp, Span
+
+// Readings per VM (a full 30-day trace is 8,640 readings at 5-minute intervals)
+VmCpu
+| summarize Readings = count(), First = min(Timestamp), Last = max(Timestamp),
+            AvgCpu = round(avg(AvgCpu), 2), PeakCpu = round(max(MaxCpu), 2) by VmLabel
+| join kind=leftouter VmInfo on VmLabel
+| project VmLabel, VmCategory, CoreBucket, MemoryBucket, Readings, First, Last, AvgCpu, PeakCpu
+| order by VmLabel asc
+
+// Duplicate check: should return no rows
+VmCpu
+| summarize n = count() by VmId, Timestamp
+| where n > 1
+| take 10
+
+// Rows per database (180 expected each)
+DbSize
+| summarize Days = count(), First = min(Timestamp), Last = max(Timestamp),
+            arg_max(Timestamp, SizeGB, CapacityGB) by ServerName, DatabaseName
+| project ServerName, DatabaseName, Days, First, Last, LatestSizeGB = SizeGB, CapacityGB,
+          UsedPct = round(100.0 * SizeGB / CapacityGB, 1)
+| order by ServerName asc, DatabaseName asc
+
+// Timechart: one VM, hourly average/peak CPU
+VmCpu
+| where VmLabel == "vm-01"
+| summarize AvgCpu = avg(AvgCpu), MaxCpu = max(MaxCpu) by bin(Timestamp, 1h)
+| render timechart
+
+// Timechart: one database, size vs capacity
+DbSize
+| where DatabaseName == "telemetry"
+| project Timestamp, SizeGB, CapacityGB
+| render timechart

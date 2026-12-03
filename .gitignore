@@ -7,6 +7,8 @@
 data/*
 !data/.gitkeep
 !data/README.md
+!data/selected_vms.csv
+!data/trace_metadata.json
 
 # Python
 __pycache__/

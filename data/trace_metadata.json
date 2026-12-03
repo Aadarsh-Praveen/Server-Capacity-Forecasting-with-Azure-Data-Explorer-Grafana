@@ -1,0 +1,70 @@
+{
+  "description": "Timestamp = anchor_utc - (trace_end_seconds - trace_seconds)",
+  "anchor_utc": "2026-12-03T00:00:00Z",
+  "trace_end_seconds": 2591400,
+  "trace_start_utc": "2026-11-03T00:10:00Z",
+  "selection_seed": 42,
+  "selection_slots": [
+    [
+      "Interactive",
+      "2",
+      15,
+      25
+    ],
+    [
+      "Interactive",
+      "2",
+      40,
+      60
+    ],
+    [
+      "Interactive",
+      "4",
+      5,
+      15
+    ],
+    [
+      "Interactive",
+      "4",
+      25,
+      40
+    ],
+    [
+      "Interactive",
+      "4",
+      40,
+      60
+    ],
+    [
+      "Interactive",
+      "8",
+      15,
+      25
+    ],
+    [
+      "Interactive",
+      "24",
+      5,
+      15
+    ],
+    [
+      "Delay-insensitive",
+      "2",
+      25,
+      40
+    ],
+    [
+      "Delay-insensitive",
+      "4",
+      5,
+      15
+    ],
+    [
+      "Delay-insensitive",
+      "8",
+      40,
+      60
+    ]
+  ],
+  "created_at_utc": "2026-12-03T01:14:16Z"
+}

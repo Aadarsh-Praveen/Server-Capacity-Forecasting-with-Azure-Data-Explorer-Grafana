@@ -1,0 +1,8 @@
+pandas>=2.2
+numpy>=2.0
+pyarrow>=17.0
+requests>=2.32
+tqdm>=4.66
+python-dotenv>=1.0
+azure-kusto-data>=4.6
+azure-kusto-ingest>=4.6
