@@ -1,0 +1,134 @@
+// Phase 3 — database growth forecasting (daily, 90 days ahead).
+// Run each query on its own in the ADX web UI (cursor in the query, Shift+Enter).
+// All queries anchor to the data's latest day (max(Timestamp)), not now().
+//
+// Models (fitted on the last `Window` days; 0 = all 180 days):
+//   decompose  series_decompose_forecast, weekly season (7 days), linefit trend
+//   fit_line   series_fit_line extrapolated
+//   fit_poly2  series_fit_poly degree 2 (captures accelerating growth)
+//   growth_rate  line fitted to daily increments with outlier increments
+//              (e.g. a migration load) replaced, summed forward
+// Band: Forecast ± z × stdev(daily increments, outliers replaced) × sqrt(days
+// ahead), i.e. the spread of a random walk with drift, so it widens with the
+// horizon and a one-time migration load does not inflate it.
+// See 05_backtest.kql for which model/window forecasts best.
+// Chosen: growth_rate on all days (default below and in ForecastDbSize());
+// decompose on the last 30 days is kept as a comparison line (set methods to
+// [ "decompose", 30 ], or call ForecastDbSize(90, "both")).
+
+// 1. Forecast per database for one model/window (flat rows for Grafana)
+let horizonDays = 90;
+let z = 1.96;
+let methods = datatable(Model: string, Window: int) [ "growth_rate", 0 ];
+let histStart = toscalar(DbSize | summarize min(Timestamp));
+let lastDay = toscalar(DbSize | summarize max(Timestamp));
+let base = materialize(DbSize
+    | make-series Act = avg(SizeGB) default = double(null), Cap = max(CapacityGB) default = double(null)
+        on Timestamp from histStart to lastDay + 1d step 1d by ServerName, DatabaseName
+    | extend Act = series_fill_linear(Act), CapacityGB = todouble(series_stats_dynamic(Cap)["max"])
+    | extend n = array_length(Act)
+    | extend k = 1
+    | join kind=inner (methods | extend k = 1) on k
+    | extend W = iff(Window <= 0 or Window > n, n, Window)
+    | extend Train = array_slice(Act, n - W, n - 1), Xs = range(W, W + horizonDays - 1, 1)
+    | extend Line = series_fit_line_dynamic(Train)
+    | extend (PolyR2, Coef, PolyVar, PolyRVar, PolyFit) = series_fit_poly(Train, range(0, W - 1, 1), 2)
+    | extend Fd = series_decompose_forecast(array_concat(Train, repeat(0.0, horizonDays)), horizonDays, 7, "linefit"),
+             Fl = series_add(series_multiply(Xs, todouble(Line.slope)), todouble(Line.interception)),
+             Fp = series_add(series_add(series_multiply(series_multiply(Xs, Xs), todouble(Coef[0])), series_multiply(Xs, todouble(Coef[1]))), todouble(Coef[2]))
+    | extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+    | extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+    | extend Rate = series_fit_line_dynamic(IncC)
+    | extend Fg = series_add(series_iir(series_add(series_multiply(range(W - 1, W + horizonDays - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+    | extend Fc = case(Model == "decompose", array_slice(Fd, W, W + horizonDays - 1), Model == "fit_line", Fl, Model == "fit_poly2", Fp, Fg)
+    | extend IncSd = todouble(series_stats_dynamic(IncC)["stdev"])
+    | extend FcTs = range(lastDay + 1d, lastDay + horizonDays * 1d, 1d), H = range(1, horizonDays, 1));
+let hist = base
+    | mv-expand Timestamp to typeof(datetime), Act to typeof(double)
+    | project Timestamp, ServerName, DatabaseName, Actual = round(Act, 2),
+              Forecast = iff(Timestamp == lastDay, round(Act, 2), real(null)), Lower = real(null), Upper = real(null), CapacityGB;
+let future = base
+    | mv-expand Timestamp = FcTs to typeof(datetime), Fc to typeof(double), H to typeof(int)
+    | project Timestamp, ServerName, DatabaseName, Actual = real(null), Forecast = round(Fc, 2),
+              Lower = round(Fc - z * IncSd * sqrt(H), 2), Upper = round(Fc + z * IncSd * sqrt(H), 2), CapacityGB;
+union hist, future
+| order by ServerName asc, DatabaseName asc, Timestamp asc
+
+// 2. Approach comparison for one database: full history vs recent window,
+//    decompose vs fit_line vs fit_poly2 (change db to plot another)
+let db = "telemetry";
+let horizonDays = 90;
+let methods = datatable(Model: string, Window: int) [
+    "decompose", 0, "decompose", 60, "fit_line", 0, "fit_line", 60, "fit_poly2", 0, "fit_poly2", 60, "growth_rate", 0
+];
+let histStart = toscalar(DbSize | summarize min(Timestamp));
+let lastDay = toscalar(DbSize | summarize max(Timestamp));
+let base = materialize(DbSize
+    | where DatabaseName == db
+    | make-series Act = avg(SizeGB) default = double(null) on Timestamp from histStart to lastDay + 1d step 1d by DatabaseName
+    | extend Act = series_fill_linear(Act)
+    | extend n = array_length(Act)
+    | extend k = 1
+    | join kind=inner (methods | extend k = 1) on k
+    | extend W = iff(Window <= 0 or Window > n, n, Window)
+    | extend Train = array_slice(Act, n - W, n - 1), Xs = range(W, W + horizonDays - 1, 1)
+    | extend Line = series_fit_line_dynamic(Train)
+    | extend (PolyR2, Coef, PolyVar, PolyRVar, PolyFit) = series_fit_poly(Train, range(0, W - 1, 1), 2)
+    | extend Fd = series_decompose_forecast(array_concat(Train, repeat(0.0, horizonDays)), horizonDays, 7, "linefit"),
+             Fl = series_add(series_multiply(Xs, todouble(Line.slope)), todouble(Line.interception)),
+             Fp = series_add(series_add(series_multiply(series_multiply(Xs, Xs), todouble(Coef[0])), series_multiply(Xs, todouble(Coef[1]))), todouble(Coef[2]))
+    | extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+    | extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+    | extend Rate = series_fit_line_dynamic(IncC)
+    | extend Fg = series_add(series_iir(series_add(series_multiply(range(W - 1, W + horizonDays - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+    | extend Fc = case(Model == "decompose", array_slice(Fd, W, W + horizonDays - 1), Model == "fit_line", Fl, Model == "fit_poly2", Fp, Fg)
+    | extend Method = strcat(Model, iff(Window == 0, " all days", strcat(" last ", Window, "d")))
+    | extend FcTs = range(lastDay + 1d, lastDay + horizonDays * 1d, 1d));
+union
+    (base | take 1 | mv-expand Timestamp to typeof(datetime), Act to typeof(double) | project Timestamp, Series = "Actual", SizeGB = Act),
+    (base | mv-expand Timestamp = FcTs to typeof(datetime), Fc to typeof(double) | project Timestamp, Series = Method, SizeGB = Fc),
+    (DbSize | where DatabaseName == db | summarize CapacityGB = max(CapacityGB)
+        | extend Timestamp = pack_array(histStart, lastDay + horizonDays * 1d) | mv-expand Timestamp to typeof(datetime)
+        | project Timestamp, Series = "Capacity", SizeGB = CapacityGB)
+| render timechart
+
+// 3. Days until full: first forecast day where SizeGB >= CapacityGB, for every
+//    database × model/window. "Not within 90 days" when it never crosses.
+let horizonDays = 90;
+let methods = datatable(Model: string, Window: int) [
+    "decompose", 0, "decompose", 30, "decompose", 60,
+    "fit_line", 0, "fit_line", 30, "fit_line", 60,
+    "fit_poly2", 0, "fit_poly2", 60,
+    "growth_rate", 0, "growth_rate", 60
+];
+let histStart = toscalar(DbSize | summarize min(Timestamp));
+let lastDay = toscalar(DbSize | summarize max(Timestamp));
+DbSize
+| make-series Act = avg(SizeGB) default = double(null), Cap = max(CapacityGB) default = double(null)
+    on Timestamp from histStart to lastDay + 1d step 1d by ServerName, DatabaseName
+| extend Act = series_fill_linear(Act), CapacityGB = todouble(series_stats_dynamic(Cap)["max"])
+| extend n = array_length(Act)
+| extend k = 1
+| join kind=inner (methods | extend k = 1) on k
+| extend W = iff(Window <= 0 or Window > n, n, Window)
+| extend Train = array_slice(Act, n - W, n - 1), Xs = range(W, W + horizonDays - 1, 1)
+| extend Line = series_fit_line_dynamic(Train)
+| extend (PolyR2, Coef, PolyVar, PolyRVar, PolyFit) = series_fit_poly(Train, range(0, W - 1, 1), 2)
+| extend Fd = series_decompose_forecast(array_concat(Train, repeat(0.0, horizonDays)), horizonDays, 7, "linefit"),
+         Fl = series_add(series_multiply(Xs, todouble(Line.slope)), todouble(Line.interception)),
+         Fp = series_add(series_add(series_multiply(series_multiply(Xs, Xs), todouble(Coef[0])), series_multiply(Xs, todouble(Coef[1]))), todouble(Coef[2]))
+| extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+| extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+| extend Rate = series_fit_line_dynamic(IncC)
+| extend Fg = series_add(series_iir(series_add(series_multiply(range(W - 1, W + horizonDays - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+| extend Fc = case(Model == "decompose", array_slice(Fd, W, W + horizonDays - 1), Model == "fit_line", Fl, Model == "fit_poly2", Fp, Fg)
+| extend Method = strcat(Model, iff(Window == 0, " all days", strcat(" last ", Window, "d")))
+| extend LatestSizeGB = todouble(Act[n - 1]), H = range(1, horizonDays, 1)
+| mv-expand Fc to typeof(double), H to typeof(int)
+| summarize DaysUntilFull = minif(H, Fc >= CapacityGB), SizeAtHorizonGB = round(max(Fc), 1)
+    by ServerName, DatabaseName, Method, LatestSizeGB = round(LatestSizeGB, 1), CapacityGB
+| extend FullDate = lastDay + DaysUntilFull * 1d,
+         Status = iff(isnull(DaysUntilFull), strcat("Not within ", horizonDays, " days"), strcat("Full in ", DaysUntilFull, " days"))
+| project ServerName, DatabaseName, Method, LatestSizeGB, CapacityGB, UsedPct = round(100 * LatestSizeGB / CapacityGB, 1),
+          DaysUntilFull, FullDate, SizeAtHorizonGB, Status
+| order by ServerName asc, DatabaseName asc, Method asc

@@ -22,14 +22,20 @@
 ## Phases
 1. **Setup** — repo structure, Docker Grafana, env template. ✅ **Complete**
 2. **Data** — download Azure Public Dataset V2 CPU traces, generate synthetic DB growth data, ingest into `ForecastDB`. ✅ **Complete**
-3. **KQL forecasting** — build `make-series` / `series_decompose_forecast` queries for CPU and storage.
+3. **KQL forecasting** — build `make-series` / `series_decompose_forecast` queries for CPU and storage. ✅ **Complete**
 4. **Precompute** — materialize forecast results (stored functions / tables, update policies) so dashboards query cheaply.
 5. **Grafana dashboard** — connect ADX data source, build actual-vs-forecast and capacity-threshold panels.
 6. **Polish** — docs, screenshots, cleanup.
 
 We work phase by phase; don't jump ahead unless asked.
 
-**Status:** Phases 1–2 complete. `ForecastDB` holds VmCpu (86,332 rows, 10 VMs, 2026-11-03 → 2026-12-03 UTC), VmInfo (10) and DbSize (900; 5 databases × 180 days). **Next: Phase 3 (KQL forecasting).**
+**Status:** Phases 1–3 complete. `ForecastDB` holds VmCpu (86,332 rows, 10 VMs, 2026-11-03 → 2026-12-03 UTC), VmInfo (10) and DbSize (900; 5 databases × 180 days). Stored functions `ForecastVmCpu`, `ForecastDbSize`, `DbDaysUntilFull` exist in `ForecastDB` (folder `Forecast`) and are verified. **Next: Phase 4 (Precompute).**
+
+**Forecasting choices (Phase 3, from `kql/05_backtest.kql`):**
+- CPU: `series_decompose_forecast(series, points, -1, "avg")` (auto seasonality, avg trend). Band = ±1.96 × RMSE of an out-of-sample backtest over the last `horizon` (in-sample residuals understated it).
+- DB: `growth_rate` on all days (line fitted to outlier-cleaned daily increments, summed forward); band ±1.96 × increment stdev × √h. Comparison: `decompose_30d`. growth_rate matches the synthetic generator's structure — re-validate on real data.
+- Functions (`kql/06_create_functions.kql`, folder `Forecast`): `ForecastVmCpu(horizon=3d, step=1h)`, `ForecastDbSize(horizonDays=90, method="growth_rate"|"decompose_30d"|"both")`, `DbDaysUntilFull(horizonDays=90, method=…)`.
+- Query rules: anchor to `max(Timestamp)`, never `now()`; output flat rows (Timestamp, entity, Actual null in future, Forecast, Lower/Upper). `iff()` around `series_decompose_forecast` returns null — compute each method in its own column and pick with `case()`.
 
 ## Conventions
 - Python: `.venv` + `requirements.txt`. Scripts: `prepare_azure_vm_trace.py` (resumable), `generate_synthetic_db_growth.py` (seeded), `ingest.py --table VmCpu|VmInfo|DbSize|all` (queued ingestion, deduped by ingest-by tags).

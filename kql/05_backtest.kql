@@ -1,0 +1,228 @@
+// Phase 3 — backtests. Hold out the most recent data, forecast it from what
+// came before, and score the forecast against what actually happened.
+// Run each query on its own in the ADX web UI (cursor in the query, Shift+Enter).
+//
+// MAE  = mean absolute error (CPU percentage points, or GB)
+// MAPE = mean absolute percentage error (actual > 0 only; inflated for VMs
+//        that idle near 0% CPU, so read it alongside MAE)
+
+// ===========================================================================
+// CPU: hold out the last 3 days (72 hourly points) per VM.
+// Methods: series_decompose_forecast with seasonality auto / 24 h / 168 h and
+// trend linefit / avg, plus two naive baselines (repeat the last day / the
+// same hours one week earlier). Coverage = % of held-out hours inside the
+// Forecast ± 1.96 × residual-stdev band.
+// ===========================================================================
+
+// 1. CPU backtest: every VM × method
+let holdout = 3d;
+let step = 1h;
+let z = 1.96;
+let points = toint(holdout / step);
+let histStart = toscalar(VmCpu | summarize bin(min(Timestamp), step));
+let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+let methods = datatable(Method: string, Season: int, Trend: string) [
+    "decompose auto/linefit", -1, "linefit",
+    "decompose 24h/linefit", 24, "linefit",
+    "decompose 168h/linefit", 168, "linefit",
+    "decompose auto/avg", -1, "avg",
+    "decompose 24h/avg", 24, "avg",
+    "decompose 168h/avg", 168, "avg"
+];
+let series = VmCpu
+    | where Timestamp < histEnd
+    | make-series ActRaw = avg(AvgCpu) default = double(null) on Timestamp from histStart to histEnd step step by VmLabel
+    | extend Act = series_fill_linear(ActRaw)
+    | extend n = array_length(Act);
+let decomposed = series
+    | extend k = 1
+    | join kind=inner (methods | extend k = 1) on k
+    | extend Fc = series_decompose_forecast(Act, points, Season, Trend)
+    | extend Sd = todouble(series_stats_dynamic(series_subtract(array_slice(Act, 0, n - points - 1), array_slice(Fc, 0, n - points - 1)))["stdev"])
+    | project VmLabel, Method, Sd, A = array_slice(ActRaw, n - points, n - 1), F = array_slice(Fc, n - points, n - 1);
+let naiveDay = series
+    | extend LastDay = array_slice(Act, n - points - 24, n - points - 1)
+    | project VmLabel, Method = "naive: repeat last day", Sd = real(null),
+              A = array_slice(ActRaw, n - points, n - 1), F = array_concat(LastDay, LastDay, LastDay);
+let naiveWeek = series
+    | project VmLabel, Method = "naive: same hour last week", Sd = real(null),
+              A = array_slice(ActRaw, n - points, n - 1), F = array_slice(Act, n - points - 168, n - 168 - 1);
+union decomposed, naiveDay, naiveWeek
+| mv-expand A to typeof(double), F to typeof(double)
+| where isnotnull(A)
+| extend F = max_of(min_of(F, 100.0), 0.0)
+| summarize MAE = round(avg(abs(A - F)), 2),
+            MAPE = round(100 * avgif(abs(A - F) / A, A > 0), 1),
+            Coverage = round(100.0 * countif(abs(A - F) <= z * Sd) / count(), 1)
+    by VmLabel, Method
+| order by VmLabel asc, MAE asc
+
+// 2. CPU backtest: methods ranked by mean MAE across VMs (and wins per method)
+let holdout = 3d;
+let step = 1h;
+let points = toint(holdout / step);
+let histStart = toscalar(VmCpu | summarize bin(min(Timestamp), step));
+let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+let methods = datatable(Method: string, Season: int, Trend: string) [
+    "decompose auto/linefit", -1, "linefit",
+    "decompose 24h/linefit", 24, "linefit",
+    "decompose 168h/linefit", 168, "linefit",
+    "decompose auto/avg", -1, "avg",
+    "decompose 24h/avg", 24, "avg",
+    "decompose 168h/avg", 168, "avg"
+];
+let series = VmCpu
+    | where Timestamp < histEnd
+    | make-series ActRaw = avg(AvgCpu) default = double(null) on Timestamp from histStart to histEnd step step by VmLabel
+    | extend Act = series_fill_linear(ActRaw)
+    | extend n = array_length(Act);
+let decomposed = series
+    | extend k = 1
+    | join kind=inner (methods | extend k = 1) on k
+    | extend Fc = series_decompose_forecast(Act, points, Season, Trend)
+    | project VmLabel, Method, A = array_slice(ActRaw, n - points, n - 1), F = array_slice(Fc, n - points, n - 1);
+let naiveDay = series
+    | extend LastDay = array_slice(Act, n - points - 24, n - points - 1)
+    | project VmLabel, Method = "naive: repeat last day", A = array_slice(ActRaw, n - points, n - 1), F = array_concat(LastDay, LastDay, LastDay);
+let naiveWeek = series
+    | project VmLabel, Method = "naive: same hour last week", A = array_slice(ActRaw, n - points, n - 1), F = array_slice(Act, n - points - 168, n - 168 - 1);
+let scores = union decomposed, naiveDay, naiveWeek
+    | mv-expand A to typeof(double), F to typeof(double)
+    | where isnotnull(A)
+    | extend F = max_of(min_of(F, 100.0), 0.0)
+    | summarize MAE = avg(abs(A - F)), MAPE = 100 * avgif(abs(A - F) / A, A > 0) by VmLabel, Method;
+scores
+| summarize MeanMAE = round(avg(MAE), 2), MedianMAPE = round(percentile(MAPE, 50), 1) by Method
+| join kind=leftouter (scores | summarize arg_min(MAE, Method) by VmLabel | summarize Wins = count() by Method) on Method
+| project Method, MeanMAE, MedianMAPE, Wins = coalesce(Wins, 0)
+| order by MeanMAE asc
+
+// 3. CPU band calibration (decompose auto/avg). Coverage of the 95% band on
+//    the last 3 days, comparing two ways to size it, both computed only from
+//    data before those 3 days:
+//      InSample  z × stdev of in-sample residuals (what the fit "thinks")
+//      OutOfSample  z × RMSE of a backtest one window earlier (forecast made
+//                at −6 d, scored on −6 d … −3 d) — what ForecastVmCpu() uses
+//    Target ≈ 95%.
+let P = 72;
+let z = 1.96;
+let step = 1h;
+let histStart = toscalar(VmCpu | summarize bin(min(Timestamp), step));
+let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+let s = materialize(VmCpu
+    | where Timestamp < histEnd
+    | make-series ActRaw = avg(AvgCpu) default = double(null) on Timestamp from histStart to histEnd step step by VmLabel
+    | extend Act = series_fill_linear(ActRaw)
+    | extend n = array_length(Act)
+    | extend FcCal = series_decompose_forecast(array_slice(Act, 0, n - P - 1), P, -1, "avg"),
+             FcTest = series_decompose_forecast(Act, P, -1, "avg")
+    | extend ECal = series_subtract(array_slice(ActRaw, n - 2 * P, n - P - 1), array_slice(FcCal, n - 2 * P, n - P - 1)),
+             ETest = series_subtract(array_slice(ActRaw, n - P, n - 1), array_slice(FcTest, n - P, n - 1)),
+             SdIn = todouble(series_stats_dynamic(series_subtract(array_slice(Act, 0, n - P - 1), array_slice(FcTest, 0, n - P - 1)))["stdev"]));
+let cal = s
+    | mv-expand e = ECal to typeof(double)
+    | where isnotnull(e)
+    | summarize Rmse = sqrt(avg(e * e)) by VmLabel;
+s
+| join kind=inner cal on VmLabel
+| mv-expand e = ETest to typeof(double)
+| where isnotnull(e)
+| summarize InSampleCoverage = round(100.0 * countif(abs(e) <= z * SdIn) / count(), 1),
+            OutOfSampleCoverage = round(100.0 * countif(abs(e) <= z * Rmse) / count(), 1),
+            InSampleHalfWidth = round(z * take_any(SdIn), 2),
+            OutOfSampleHalfWidth = round(z * take_any(Rmse), 2)
+    by VmLabel
+| order by VmLabel asc
+
+// ===========================================================================
+// DB: hold out the last 30 days per database (train on the first 150).
+// Methods: series_decompose_forecast (weekly season = 7 days, linefit trend),
+// series_fit_line, and a quadratic series_fit_poly (degree 2, to capture
+// accelerating growth), and growth_rate: a line fitted to the daily
+// increments after replacing outlier increments (series_outliers, |score| > 3,
+// e.g. a one-time migration load), then summed forward. growth_rate is a
+// quadratic in size that a single jump cannot bend. Each model is fitted on
+// all training days or only the most recent 30 / 60 / 90 days.
+// Change holdout to 60d in queries 4–5 to check longer-horizon behaviour. EndErrGB = forecast − actual on the final
+// held-out day (what matters for a capacity date).
+// ===========================================================================
+
+// 4. DB backtest: every database × method
+let holdout = 30d;
+let step = 1d;
+let points = toint(holdout / step);
+let histStart = toscalar(DbSize | summarize min(Timestamp));
+let histEnd = toscalar(DbSize | summarize max(Timestamp)) + step;
+let methods = datatable(Model: string, Window: int) [
+    "decompose", 0, "decompose", 90, "decompose", 60, "decompose", 30,
+    "fit_line", 0, "fit_line", 90, "fit_line", 60, "fit_line", 30,
+    "fit_poly2", 0, "fit_poly2", 90, "fit_poly2", 60, "fit_poly2", 30,
+    "growth_rate", 0, "growth_rate", 90, "growth_rate", 60, "growth_rate", 30
+];
+DbSize
+| make-series ActRaw = avg(SizeGB) default = double(null) on Timestamp from histStart to histEnd step step by ServerName, DatabaseName
+| extend Act = series_fill_linear(ActRaw)
+| extend n = array_length(Act)
+| extend k = 1
+| join kind=inner (methods | extend k = 1) on k
+| extend W = iff(Window == 0, n - points, Window)
+| extend Train = array_slice(Act, n - points - W, n - points - 1)
+| extend Line = series_fit_line_dynamic(Train)
+| extend (PolyR2, Coef, PolyVar, PolyRVar, PolyFit) = series_fit_poly(Train, range(0, W - 1, 1), 2)
+| extend Xs = range(W, W + points - 1, 1)
+| extend Fd = series_decompose_forecast(array_concat(Train, array_slice(Act, n - points, n - 1)), points, 7, "linefit"),
+         Fl = series_add(series_multiply(Xs, todouble(Line.slope)), todouble(Line.interception)),
+         Fp = series_add(series_add(series_multiply(series_multiply(Xs, Xs), todouble(Coef[0])), series_multiply(Xs, todouble(Coef[1]))), todouble(Coef[2]))
+| extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+| extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+| extend Rate = series_fit_line_dynamic(IncC)
+| extend Fg = series_add(series_iir(series_add(series_multiply(range(W - 1, W + points - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+| extend F = case(Model == "decompose", array_slice(Fd, W, W + points - 1), Model == "fit_line", Fl, Model == "fit_poly2", Fp, Fg)
+| project DatabaseName, Method = strcat(Model, iff(Window == 0, " all days", strcat(" last ", Window, "d"))),
+          A = array_slice(ActRaw, n - points, n - 1), F
+| extend EndErrGB = round(todouble(F[points - 1]) - todouble(A[points - 1]), 1)
+| mv-expand A to typeof(double), F to typeof(double)
+| summarize MAE = round(avg(abs(A - F)), 2), MAPE = round(100 * avg(abs(A - F) / A), 2), EndErrGB = take_any(EndErrGB)
+    by DatabaseName, Method
+| order by DatabaseName asc, MAE asc
+
+// 5. DB backtest: methods ranked by mean MAPE across databases (and wins per method)
+let holdout = 30d;
+let step = 1d;
+let points = toint(holdout / step);
+let histStart = toscalar(DbSize | summarize min(Timestamp));
+let histEnd = toscalar(DbSize | summarize max(Timestamp)) + step;
+let methods = datatable(Model: string, Window: int) [
+    "decompose", 0, "decompose", 90, "decompose", 60, "decompose", 30,
+    "fit_line", 0, "fit_line", 90, "fit_line", 60, "fit_line", 30,
+    "fit_poly2", 0, "fit_poly2", 90, "fit_poly2", 60, "fit_poly2", 30,
+    "growth_rate", 0, "growth_rate", 90, "growth_rate", 60, "growth_rate", 30
+];
+let scores = DbSize
+    | make-series ActRaw = avg(SizeGB) default = double(null) on Timestamp from histStart to histEnd step step by ServerName, DatabaseName
+    | extend Act = series_fill_linear(ActRaw)
+    | extend n = array_length(Act)
+    | extend k = 1
+    | join kind=inner (methods | extend k = 1) on k
+    | extend W = iff(Window == 0, n - points, Window)
+    | extend Train = array_slice(Act, n - points - W, n - points - 1)
+    | extend Line = series_fit_line_dynamic(Train)
+    | extend (PolyR2, Coef, PolyVar, PolyRVar, PolyFit) = series_fit_poly(Train, range(0, W - 1, 1), 2)
+    | extend Xs = range(W, W + points - 1, 1)
+    | extend Fd = series_decompose_forecast(array_concat(Train, array_slice(Act, n - points, n - 1)), points, 7, "linefit"),
+             Fl = series_add(series_multiply(Xs, todouble(Line.slope)), todouble(Line.interception)),
+             Fp = series_add(series_add(series_multiply(series_multiply(Xs, Xs), todouble(Coef[0])), series_multiply(Xs, todouble(Coef[1]))), todouble(Coef[2]))
+    | extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+    | extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+    | extend Rate = series_fit_line_dynamic(IncC)
+    | extend Fg = series_add(series_iir(series_add(series_multiply(range(W - 1, W + points - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+    | extend F = case(Model == "decompose", array_slice(Fd, W, W + points - 1), Model == "fit_line", Fl, Model == "fit_poly2", Fp, Fg)
+    | project DatabaseName, Method = strcat(Model, iff(Window == 0, " all days", strcat(" last ", Window, "d"))),
+              A = array_slice(ActRaw, n - points, n - 1), F
+    | mv-expand A to typeof(double), F to typeof(double)
+    | summarize MAE = avg(abs(A - F)), MAPE = 100 * avg(abs(A - F) / A) by DatabaseName, Method;
+scores
+| summarize MeanMAPE = round(avg(MAPE), 2), MaxMAPE = round(max(MAPE), 2), MeanMAE = round(avg(MAE), 2) by Method
+| join kind=leftouter (scores | where isnotnull(MAPE) | summarize arg_min(MAPE, Method) by DatabaseName | summarize Wins = count() by Method) on Method
+| project Method, MeanMAPE, MaxMAPE, MeanMAE, Wins = coalesce(Wins, 0)
+| order by MeanMAPE asc

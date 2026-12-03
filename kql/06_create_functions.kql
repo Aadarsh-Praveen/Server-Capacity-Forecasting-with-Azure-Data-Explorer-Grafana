@@ -1,0 +1,116 @@
+// Phase 3 — stored forecast functions (methods chosen by 05_backtest.kql).
+// Run as the database admin in the ADX web UI, ONE COMMAND AT A TIME, in
+// order (DbDaysUntilFull calls ForecastDbSize). Each .create-or-alter is
+// idempotent, so re-running a command just replaces the function.
+// All functions anchor to the data's latest timestamp, not now().
+
+// 1. ForecastVmCpu(horizon, step) — hourly CPU forecast per VM.
+//    Method: series_decompose_forecast, auto-detected seasonality, avg trend.
+//    Band: Forecast ± 1.96 × RMSE of an out-of-sample backtest (forecast made
+//    `horizon` before the last data point, scored on the last `horizon`), so
+//    it reflects real forecast error rather than in-sample fit.
+//    Rows: Timestamp, VmLabel, Actual (null in the future), Forecast (whole
+//    range; history part = fitted values), Lower/Upper (future only),
+//    ActualPeak, PeakForecast (forecast of the hourly max of MaxCpu).
+.create-or-alter function with (folder = "Forecast", docstring = "Hourly VM CPU forecast: decompose auto/avg with out-of-sample band")
+ForecastVmCpu(horizon: timespan = 3d, step: timespan = 1h) {
+    let z = 1.96;
+    let points = toint(horizon / step);
+    let histStart = toscalar(VmCpu | summarize bin(min(Timestamp), step));
+    let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+    VmCpu
+    | where Timestamp < histEnd
+    | make-series AvgRaw = avg(AvgCpu) default = double(null), PeakRaw = max(MaxCpu) default = double(null)
+        on Timestamp from histStart to histEnd + horizon step step by VmLabel
+    | extend AvgFilled = series_fill_linear(AvgRaw), PeakFilled = series_fill_linear(PeakRaw)
+    | extend nHist = array_length(AvgFilled) - points
+    | extend Fc = series_decompose_forecast(AvgFilled, points, -1, "avg"),
+             PeakFc = series_decompose_forecast(PeakFilled, points, -1, "avg"),
+             CalFc = series_decompose_forecast(array_slice(AvgFilled, 0, nHist - 1), points, -1, "avg")
+    | extend CalErr = series_subtract(array_slice(AvgFilled, nHist - points, nHist - 1), array_slice(CalFc, nHist - points, nHist - 1))
+    | extend Rmse = sqrt(todouble(series_stats_dynamic(series_multiply(CalErr, CalErr))["avg"]))
+    | mv-expand Timestamp to typeof(datetime), AvgRaw to typeof(double), PeakRaw to typeof(double),
+                Fc to typeof(double), PeakFc to typeof(double)
+    | extend IsFuture = Timestamp >= histEnd, Fc = max_of(min_of(Fc, 100.0), 0.0)
+    | project Timestamp, VmLabel,
+              Actual = iff(IsFuture, real(null), AvgRaw),
+              Forecast = round(Fc, 2),
+              Lower = iff(IsFuture, round(max_of(Fc - z * Rmse, 0.0), 2), real(null)),
+              Upper = iff(IsFuture, round(min_of(Fc + z * Rmse, 100.0), 2), real(null)),
+              ActualPeak = iff(IsFuture, real(null), PeakRaw),
+              PeakForecast = round(max_of(min_of(PeakFc, 100.0), 0.0), 2)
+    | order by VmLabel asc, Timestamp asc
+}
+
+// 2. ForecastDbSize(horizonDays, method) — daily size forecast per database.
+//    method: "growth_rate" (default; all days, line fitted to daily increments
+//            with outliers replaced, summed forward)
+//            "decompose_30d" (comparison; series_decompose_forecast on the
+//            last 30 days, weekly season, linefit trend)
+//            "both"
+//    Rows: Timestamp, ServerName, DatabaseName, Method, Actual, Forecast,
+//    Lower, Upper, CapacityGB. History rows have Method = "actual"; each
+//    forecast series starts at the last actual day (H = 0) so the lines join.
+//    Band: Forecast ± 1.96 × stdev(cleaned daily increments) × sqrt(days ahead).
+.create-or-alter function with (folder = "Forecast", docstring = "Daily DB size forecast: growth_rate (default), decompose_30d or both")
+ForecastDbSize(horizonDays: int = 90, method: string = "growth_rate") {
+    let z = 1.96;
+    let methods = datatable(Method: string, Model: string, Window: int) [
+        "growth_rate", "growth_rate", 0,
+        "decompose_30d", "decompose", 30
+    ]
+    | where method == "both" or Method == method;
+    let histStart = toscalar(DbSize | summarize min(Timestamp));
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    let series = materialize(DbSize
+        | make-series Act = avg(SizeGB) default = double(null), Cap = max(CapacityGB) default = double(null)
+            on Timestamp from histStart to lastDay + 1d step 1d by ServerName, DatabaseName
+        | extend Act = series_fill_linear(Act), CapacityGB = todouble(series_stats_dynamic(Cap)["max"])
+        | extend n = array_length(Act));
+    let hist = series
+        | mv-expand Timestamp to typeof(datetime), Act to typeof(double)
+        | project Timestamp, ServerName, DatabaseName, Method = "actual", Actual = round(Act, 2),
+                  Forecast = real(null), Lower = real(null), Upper = real(null), CapacityGB;
+    let future = series
+        | extend k = 1
+        | join kind=inner (methods | extend k = 1) on k
+        | extend W = iff(Window <= 0 or Window > n, n, Window)
+        | extend Train = array_slice(Act, n - W, n - 1)
+        | extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+        | extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+        | extend Rate = series_fit_line_dynamic(IncC), IncSd = todouble(series_stats_dynamic(IncC)["stdev"])
+        | extend Fd = series_decompose_forecast(array_concat(Train, repeat(0.0, horizonDays)), horizonDays, 7, "linefit"),
+                 Fg = series_add(series_iir(series_add(series_multiply(range(W - 1, W + horizonDays - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+        | extend Fc = array_concat(pack_array(todouble(Train[W - 1])), iff(Model == "decompose", array_slice(Fd, W, W + horizonDays - 1), Fg)),
+                 FcTs = range(lastDay, lastDay + horizonDays * 1d, 1d), H = range(0, horizonDays, 1)
+        | mv-expand Timestamp = FcTs to typeof(datetime), Fc to typeof(double), H to typeof(int)
+        | project Timestamp, ServerName, DatabaseName, Method, Actual = real(null), Forecast = round(Fc, 2),
+                  Lower = round(Fc - z * IncSd * sqrt(H), 2), Upper = round(Fc + z * IncSd * sqrt(H), 2), CapacityGB;
+    union hist, future
+    | order by ServerName asc, DatabaseName asc, Method asc, Timestamp asc
+}
+
+// 3. DbDaysUntilFull(horizonDays, method) — first forecast day where size
+//    reaches capacity, per database (and method). Same method options as
+//    ForecastDbSize. Databases that do not fill within the horizon have a
+//    null DaysUntilFull and Status "Not within N days".
+.create-or-alter function with (folder = "Forecast", docstring = "Days until each database reaches capacity, from ForecastDbSize")
+DbDaysUntilFull(horizonDays: int = 90, method: string = "growth_rate") {
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    ForecastDbSize(horizonDays, method)
+    | where Method != "actual" and Timestamp > lastDay
+    | summarize DaysUntilFull = toint((minif(Timestamp, Forecast >= CapacityGB) - lastDay) / 1d),
+                SizeAtHorizonGB = round(take_anyif(Forecast, Timestamp == lastDay + horizonDays * 1d), 1)
+        by ServerName, DatabaseName, Method, CapacityGB
+    | join kind=inner (DbSize | where Timestamp == lastDay | project ServerName, DatabaseName, LatestSizeGB = round(SizeGB, 1)) on ServerName, DatabaseName
+    | extend FullDate = lastDay + DaysUntilFull * 1d,
+             Status = iff(isnull(DaysUntilFull), strcat("Not within ", horizonDays, " days"), strcat("Full in ", DaysUntilFull, " days"))
+    | project ServerName, DatabaseName, Method, LatestSizeGB, CapacityGB, UsedPct = round(100 * LatestSizeGB / CapacityGB, 1),
+              DaysUntilFull, FullDate, SizeAtHorizonGB, Status
+    | order by ServerName asc, DatabaseName asc, Method asc
+}
+
+// 4. Check the functions exist
+.show functions
+| where Folder == "Forecast"
+| project Name, Parameters, DocString

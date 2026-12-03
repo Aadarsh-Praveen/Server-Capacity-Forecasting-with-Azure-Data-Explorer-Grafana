@@ -1,0 +1,86 @@
+// Phase 3 — VM CPU forecasting (hourly, 3 days ahead).
+// Run each query on its own in the ADX web UI (cursor in the query, Shift+Enter).
+// All queries anchor to the data's latest timestamp, not now(): history ends at
+// the last full hour before max(Timestamp) and the forecast starts there.
+
+// 1. Hourly resample: average of AvgCpu and peak of MaxCpu per VM
+let step = 1h;
+let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+VmCpu
+| where Timestamp < histEnd
+| summarize AvgCpu = round(avg(AvgCpu), 2), PeakCpu = round(max(MaxCpu), 2), Readings = count()
+    by VmLabel, Timestamp = bin(Timestamp, step)
+| order by VmLabel asc, Timestamp asc
+
+// 2. Which periods does auto-detection find? (series_periods_detect, periods in hours)
+let step = 1h;
+let histStart = toscalar(VmCpu | summarize bin(min(Timestamp), step));
+let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+VmCpu
+| where Timestamp < histEnd
+| make-series AvgCpu = avg(AvgCpu) default = double(null) on Timestamp from histStart to histEnd step step by VmLabel
+| extend AvgCpu = series_fill_linear(AvgCpu)
+| extend (Periods, Scores) = series_periods_detect(AvgCpu, 4.0, 24.0 * 8, 2)
+| project VmLabel, Periods, Scores
+| order by VmLabel asc
+
+// 3. Forecast per VM with an uncertainty band (flat rows for Grafana).
+//    season: -1 = auto-detect, 0 = none, 24 = daily, 168 = weekly (in hourly bins).
+//    trend: "avg" (flat level) or "linefit" (extrapolate a straight-line trend).
+//    Defaults are the backtest winner (05_backtest.kql): auto-detect + avg.
+//    Band = Forecast ± z × RMSE of an out-of-sample backtest: the same model
+//    forecasts the last `horizon` of history from the data before it, and the
+//    errors there set the width (in-sample residuals understated it; see
+//    05_backtest.kql query 3). Same logic as the ForecastVmCpu() function.
+let horizon = 3d;
+let step = 1h;
+let season = -1;
+let trend = "avg";
+let z = 1.96;
+let points = toint(horizon / step);
+let histStart = toscalar(VmCpu | summarize bin(min(Timestamp), step));
+let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+VmCpu
+| where Timestamp < histEnd
+| make-series AvgRaw = avg(AvgCpu) default = double(null), PeakRaw = max(MaxCpu) default = double(null)
+    on Timestamp from histStart to histEnd + horizon step step by VmLabel
+| extend AvgFilled = series_fill_linear(AvgRaw), PeakFilled = series_fill_linear(PeakRaw)
+| extend nHist = array_length(AvgFilled) - points
+| extend Fc = series_decompose_forecast(AvgFilled, points, season, trend),
+         PeakFc = series_decompose_forecast(PeakFilled, points, season, trend),
+         CalFc = series_decompose_forecast(array_slice(AvgFilled, 0, nHist - 1), points, season, trend)
+| extend CalErr = series_subtract(array_slice(AvgFilled, nHist - points, nHist - 1), array_slice(CalFc, nHist - points, nHist - 1))
+| extend Rmse = sqrt(todouble(series_stats_dynamic(series_multiply(CalErr, CalErr))["avg"]))
+| mv-expand Timestamp to typeof(datetime), AvgRaw to typeof(double), PeakRaw to typeof(double),
+            Fc to typeof(double), PeakFc to typeof(double)
+| extend IsFuture = Timestamp >= histEnd, Fc = max_of(min_of(Fc, 100.0), 0.0)
+| project Timestamp, VmLabel,
+          Actual = iff(IsFuture, real(null), AvgRaw),
+          Forecast = round(Fc, 2),
+          Lower = iff(IsFuture, round(max_of(Fc - z * Rmse, 0.0), 2), real(null)),
+          Upper = iff(IsFuture, round(min_of(Fc + z * Rmse, 100.0), 2), real(null)),
+          ActualPeak = iff(IsFuture, real(null), PeakRaw),
+          PeakForecast = round(max_of(min_of(PeakFc, 100.0), 0.0), 2)
+| order by VmLabel asc, Timestamp asc
+
+// 4. Seasonality comparison: auto vs 24 h vs 168 h forecasts side by side
+//    (one VM; change vm to plot another). Accuracy is compared in 05_backtest.kql.
+let vm = "vm-05";
+let horizon = 3d;
+let step = 1h;
+let points = toint(horizon / step);
+let histStart = toscalar(VmCpu | summarize bin(min(Timestamp), step));
+let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), step));
+VmCpu
+| where VmLabel == vm and Timestamp < histEnd
+| make-series AvgRaw = avg(AvgCpu) default = double(null) on Timestamp from histStart to histEnd + horizon step step by VmLabel
+| extend AvgFilled = series_fill_linear(AvgRaw)
+| extend FcAuto = series_decompose_forecast(AvgFilled, points, -1),
+         FcDaily = series_decompose_forecast(AvgFilled, points, 24),
+         FcWeekly = series_decompose_forecast(AvgFilled, points, 168)
+| mv-expand Timestamp to typeof(datetime), AvgRaw to typeof(double),
+            FcAuto to typeof(double), FcDaily to typeof(double), FcWeekly to typeof(double)
+| project Timestamp, VmLabel, Actual = iff(Timestamp >= histEnd, double(null), AvgRaw),
+          ForecastAuto = round(FcAuto, 2), ForecastDaily = round(FcDaily, 2), ForecastWeekly = round(FcWeekly, 2)
+| where Timestamp >= histEnd - 7d
+| render timechart
