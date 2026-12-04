@@ -1,0 +1,124 @@
+// Phase 6 — forecast accuracy tracking.
+// Run as database admin in the ADX web UI, ONE COMMAND AT A TIME, after 09.
+// All commands are idempotent.
+//
+// Two kinds of accuracy, kept apart on purpose:
+//   Live      every stored growth_rate run in DbForecastResults scored against
+//             the DbSize values that have arrived since. Grows by one day per
+//             run per daily pipeline run; empty until the day after the first run.
+//   Backtest  rolling-origin backtest on history (same growth_rate method,
+//             refitted at each origin). Available immediately, but it is a
+//             simulation, not a record of forecasts that were actually published.
+// Error metric: absolute % error |Forecast - Actual| / Actual; MAPE = its mean.
+// Horizon day 0 (the run's anchor = last actual size) is never scored.
+
+// 1. Live accuracy, one row per run, database and forecast day that now has
+//    an actual: error, absolute % error, and whether the actual fell inside
+//    the 95% band.
+.create-or-alter function with (folder = "Accuracy", docstring = "Stored growth_rate forecasts scored against actuals that have since arrived: one row per run, database, horizon day")
+AccuracyLivePoints(databases: string = "*") {
+    let sel = split(databases, ",");
+    let actual = DbSize
+        | where databases == "*" or DatabaseName in (sel)
+        | summarize Actual = take_any(SizeGB) by DatabaseName, Timestamp;
+    let runs = DbForecastResults
+        | where Method == "growth_rate"
+        | summarize RunDate = min(Timestamp) by RunId;
+    DbForecastResults
+    | where Method == "growth_rate" and (databases == "*" or DatabaseName in (sel))
+    | summarize arg_max(GeneratedAt, Forecast, Lower, Upper) by RunId, DatabaseName, Timestamp
+    | join kind=inner runs on RunId
+    | extend HorizonDay = toint((Timestamp - RunDate) / 1d)
+    | where HorizonDay >= 1
+    | join kind=inner actual on DatabaseName, Timestamp
+    | where Actual > 0
+    | project RunId, RunDate, DatabaseName, Timestamp, HorizonDay, Forecast, Lower, Upper, Actual,
+              Error = round(Forecast - Actual, 3), AbsPctError = round(100 * abs(Forecast - Actual) / Actual, 3),
+              InBand = Actual between (Lower .. Upper)
+    | order by RunDate asc, DatabaseName asc, HorizonDay asc
+}
+
+// 2. Live MAPE per run (x = the run's forecast day 0). Runs mature at
+//    different speeds (a run from yesterday has one scored day), so MAPE7d
+//    (days 1–7 only) is the like-for-like comparison; MAPE covers every
+//    scored day. Returns no rows until at least minRuns runs have scored
+//    points, so the panel shows its "builds up" message instead of a
+//    misleading one-point chart.
+.create-or-alter function with (folder = "Accuracy", docstring = "Live growth_rate MAPE per forecast run, with evaluated points and band coverage")
+AccuracyByRun(databases: string = "*", minRuns: int = 3) {
+    let p = AccuracyLivePoints(databases);
+    let scoredRuns = toscalar(p | summarize dcount(RunId));
+    p
+    | summarize MAPE = round(avg(AbsPctError), 2), MAPE7d = round(avgif(AbsPctError, HorizonDay <= 7), 2), Points = count(),
+                BandCoverage = round(100.0 * countif(InBand) / count(), 1), MaxHorizonDay = max(HorizonDay) by RunId, RunDate
+    | where scoredRuns >= minRuns
+    | project Timestamp = RunDate, RunId, MAPE7d, MAPE, Points, BandCoverage, MaxHorizonDay
+    | order by Timestamp asc
+}
+
+// 3. Backtest core: rolling-origin growth_rate backtest, one row per origin,
+//    database and horizon day. Origin = last day of training data (the day
+//    the backtest forecast is "made"); origins are the last `origins` days
+//    that still leave `horizonDays` days of actuals to score. Same method as
+//    DashForecastAccuracy in 09 (which averages a 30-day horizon per window
+//    for the MAPE tile).
+.create-or-alter function with (folder = "Accuracy", docstring = "Rolling-origin growth_rate backtest: one row per origin, database, horizon day")
+AccuracyBacktestPoints(databases: string = "*", origins: int = 30, horizonDays: int = 30) {
+    let sel = split(databases, ",");
+    let histStart = toscalar(DbSize | summarize min(Timestamp));
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    DbSize
+    | where databases == "*" or DatabaseName in (sel)
+    | make-series ActRaw = avg(SizeGB) default = double(null) on Timestamp from histStart to lastDay + 1d step 1d by DatabaseName
+    | extend Act = series_fill_linear(ActRaw)
+    | extend n = array_length(Act)
+    | mv-expand o = range(0, origins - 1, 1) to typeof(int)
+    | extend W = n - o - horizonDays
+    | extend Train = array_slice(Act, 0, W - 1)
+    | extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+    | extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+    | extend Rate = series_fit_line_dynamic(IncC)
+    | extend F = series_add(series_iir(series_add(series_multiply(range(W - 1, W + horizonDays - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+    | extend A = array_slice(ActRaw, W, W + horizonDays - 1), H = range(1, horizonDays, 1)
+    | mv-expand A to typeof(double), F to typeof(double), H to typeof(int)
+    | where A > 0
+    | project Origin = histStart + (W - 1) * 1d, DatabaseName, HorizonDay = H, Actual = A, Forecast = round(F, 3),
+              AbsPctError = round(100 * abs(A - F) / A, 3)
+}
+
+// 4. Backtest MAPE (30-day horizon) per origin, per database and for all
+//    selected databases together (Series = "All databases"). Run after 3.
+.create-or-alter function with (folder = "Accuracy", docstring = "Backtest MAPE (30-day horizon) per origin date, per database and overall")
+AccuracyBacktest(databases: string = "*", origins: int = 30) {
+    let p = AccuracyBacktestPoints(databases, origins, 30);
+    union
+        (p | summarize MAPE = round(avg(AbsPctError), 2), Points = count() by Timestamp = Origin, Series = DatabaseName),
+        (p | summarize MAPE = round(avg(AbsPctError), 2), Points = count() by Timestamp = Origin | extend Series = "All databases")
+    | order by Series asc, Timestamp asc
+}
+
+// 5. MAPE by horizon bucket (1–7, 8–30, 31–90 days), live and backtest side
+//    by side, each with its number of evaluated points (0 = nothing to score
+//    yet). The backtest here uses a 90-day horizon over 30 origins so every
+//    bucket is covered. Run after 1 and 3.
+.create-or-alter function with (folder = "Accuracy", docstring = "Live and backtest MAPE by horizon bucket with evaluated points")
+AccuracyByHorizon(databases: string = "*") {
+    let bucket = (h: int) { case(h <= 7, "1-7 days", h <= 30, "8-30 days", "31-90 days") };
+    let buckets = datatable(Horizon: string, SortKey: int) ["1-7 days", 1, "8-30 days", 2, "31-90 days", 3];
+    let live = AccuracyLivePoints(databases)
+        | summarize LiveMAPE = round(avg(AbsPctError), 2), LivePoints = count(),
+                    LiveBandCoverage = round(100.0 * countif(InBand) / count(), 1) by Horizon = bucket(HorizonDay);
+    let bt = AccuracyBacktestPoints(databases, 30, 90)
+        | summarize BacktestMAPE = round(avg(AbsPctError), 2), BacktestPoints = count() by Horizon = bucket(HorizonDay);
+    buckets
+    | join kind=leftouter bt on Horizon
+    | join kind=leftouter live on Horizon
+    | project Horizon, SortKey, BacktestMAPE, BacktestPoints = coalesce(BacktestPoints, 0),
+              LiveMAPE, LivePoints = coalesce(LivePoints, 0), LiveBandCoverage
+    | order by SortKey asc
+}
+
+// 6. Check
+.show functions
+| where Folder == "Accuracy"
+| project Name, Parameters, DocString

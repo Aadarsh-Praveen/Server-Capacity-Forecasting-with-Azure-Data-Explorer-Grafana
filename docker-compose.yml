@@ -1,10 +1,11 @@
 services:
   grafana:
     image: grafana/grafana:13.3.2
-    container_name: grafana
     restart: unless-stopped
+    # No fixed container_name, so a second copy can run under another project
+    # name (docker compose -p <name>) with GRAFANA_PORT set to a free port.
     ports:
-      - "3001:3000"
+      - "${GRAFANA_PORT:-3001}:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}

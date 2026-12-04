@@ -6,7 +6,7 @@
 ## Architecture
 - **Storage & compute:** Azure Data Explorer (ADX) free cluster, database `ForecastDB`.
 - **Forecasting:** done in KQL with `make-series` + `series_decompose_forecast()` (seasonality/trend decomposition).
-- **Visualization:** Grafana OSS running locally via Docker (`docker-compose.yml`, host port 3001 → container 3000, image pinned to `grafana/grafana:13.3.2`) with the Infinity plugin (`yesoreyeram-infinity-datasource`) querying the ADX REST API.
+- **Visualization:** Grafana OSS running locally via Docker (`docker-compose.yml`, host port `${GRAFANA_PORT:-3001}` → container 3000, no fixed container name, image pinned to `grafana/grafana:13.3.2`) with the Infinity plugin (`yesoreyeram-infinity-datasource`) querying the ADX REST API.
 - **Auth:** Azure AD service principal (tenant/client ID/secret) — values live only in `.env` (see `.env.example`).
 
 ## Data
@@ -19,18 +19,19 @@
 - `.github/workflows/` — scheduled daily forecast pipeline.
 - `kql/` — KQL table definitions, forecasting queries, and functions.
 - `grafana/` — provisioning (data source, dashboard provider, alert rule) and dashboard JSON.
+- `docs/` — detailed docs linked from the README (setup, forecasting + backtests + accuracy, pipeline, dashboards) and `docs/images/` screenshots. The README is a short portfolio overview; put long detail in `docs/`.
 
 ## Phases
 1. **Setup** — repo structure, Docker Grafana, env template. ✅ **Complete**
 2. **Data** — download Azure Public Dataset V2 CPU traces, generate synthetic DB growth data, ingest into `ForecastDB`. ✅ **Complete**
 3. **KQL forecasting** — build `make-series` / `series_decompose_forecast` queries for CPU and storage. ✅ **Complete**
 4. **Precompute** — materialize forecast results (stored functions / tables, update policies) so dashboards query cheaply. ✅ **Complete**
-5. **Grafana dashboard** — connect ADX data source, build actual-vs-forecast and capacity-threshold panels.
-6. **Polish** — docs, screenshots, cleanup.
+5. **Grafana dashboard** — connect ADX data source, build actual-vs-forecast and capacity-threshold panels. ✅ **Complete**
+6. **Polish** — docs, screenshots, cleanup. ✅ **Complete**
 
 We work phase by phase; don't jump ahead unless asked.
 
-**Status:** Phases 1–4 complete. `ForecastDB` holds VmCpu (86,332 rows, 10 VMs, 2026-11-03 → 2026-12-03 UTC, static), VmInfo (10) and DbSize (5 databases, daily; grows one simulated day per pipeline run). Stored functions `ForecastVmCpu`, `ForecastDbSize`, `DbDaysUntilFull` and `LatestCpuForecast`/`LatestDbForecast`/`LatestDbCapacity` (folder `Forecast`) are verified. Phase 4 committed (`beed3f8`); the "Daily forecast" GitHub Actions workflow is active (06:00 UTC, 7 secrets set); first run `2026-12-03` verified. Phase 5: Infinity data source, both dashboards and the alert rule provisioned and verified (API + browser); `kql/08` functions created. Redesigned as an operations dashboard (rows Overview/Storage/Growth patterns/Compute/Pipeline) with new functions in `kql/09` (pending: user runs 09 in ADX, reviews, commits). **Current: Phase 5 (Grafana dashboards).**
+**Status:** Phases 1–6 complete. `ForecastDB` holds VmCpu (86,332 rows, 10 VMs, 2026-11-03 → 2026-12-03 UTC, static), VmInfo (10) and DbSize (5 databases, daily; grows one simulated day per pipeline run). Stored functions `ForecastVmCpu`, `ForecastDbSize`, `DbDaysUntilFull` and `LatestCpuForecast`/`LatestDbForecast`/`LatestDbCapacity` (folder `Forecast`) are verified. Phase 4 committed (`beed3f8`); the "Daily forecast" GitHub Actions workflow is active (06:00 UTC, 7 secrets set); first run `2026-12-03` verified. Phase 5: Infinity data source, both dashboards and the alert rule provisioned and verified (API + browser); `kql/08` functions created. Redesigned as an operations dashboard (rows Overview/Storage/Growth patterns/Compute/Pipeline) with functions in `kql/09`. Phase 5 committed (`ffbdeec`). Phase 6: accuracy functions in `kql/10` (folder `Accuracy`, created in ADX), Accuracy dashboard row, reproducibility test passed (after removing `container_name`), README rewritten with detail in `docs/`, MIT LICENSE, history secret scan clean. Phase 6 committed. Live accuracy fills in as daily runs accumulate.
 
 **Forecasting choices (Phase 3, from `kql/05_backtest.kql`):**
 - CPU: `series_decompose_forecast(series, points, -1, "avg")` (auto seasonality, avg trend). Band = ±1.96 × RMSE of an out-of-sample backtest over the last `horizon` (in-sample residuals understated it).
@@ -47,7 +48,7 @@ We work phase by phase; don't jump ahead unless asked.
 **Grafana (Phase 5):**
 - No ADX plugin: its docs call it Enterprise-only since Sept 2026 (source still Apache-2.0); this repo uses **Infinity** (`yesoreyeram-infinity-datasource@4.1.8`, Apache-2.0, `GF_PLUGINS_PREINSTALL_SYNC`) against the ADX REST API. Don't reintroduce `grafana-azure-data-explorer-datasource`.
 - Everything is provisioned from `grafana/`: data source `adx-forecastdb` (`provisioning/datasources/adx-infinity.yaml`: base `url` = cluster, `auth_method: oauth2` client_credentials with the Viewer app, token URL `.../oauth2/v2.0/token`, scope `<cluster>/.default`, `secureJsonData.oauth2ClientSecret`), dashboards `db-capacity` and `vm-cpu-forecast` (`dashboards/*.json`, read-only in UI, folder "Capacity Forecasting"), alert `db-full-within-30d` (`provisioning/alerting/capacity-alerts.yaml`, folder "Capacity Alerts").
-- Panel queries are one-liners calling functions from `kql/08_create_dashboard_functions.kql` and `kql/09_create_ops_dashboard_functions.kql` (folder `Dashboard`): POST `/v1/rest/query` body `{"db":"ForecastDB","csl":"<Fn>(...) | project Row = pack_all()"}`, `parser: "backend"` (JSONata; needed for alerting), `root_selector: "$append([], Tables[0].Rows.$[0])"` (plain `Tables[0].Rows.$[0]` errors "no results found" on an empty result; the alert rule still uses it since it always has rows), typed `columns` (string/number/timestamp). Vars: `'${database:csv}'` (All → allValue `*`), `'${vm}'`; time: `datetime(${__from:date:iso})`. Variable queries: `{queryType: "infinity", infinityQuery: {...}}`. Put logic in KQL functions, not panel JSON.
+- Panel queries are one-liners calling functions from `kql/08_create_dashboard_functions.kql` and `kql/09_create_ops_dashboard_functions.kql` (folder `Dashboard`) and `kql/10_accuracy_functions.kql` (folder `Accuracy`): POST `/v1/rest/query` body `{"db":"ForecastDB","csl":"<Fn>(...) | project Row = pack_all()"}`, `parser: "backend"` (JSONata; needed for alerting), `root_selector: "$append([], Tables[0].Rows.$[0])"` (plain `Tables[0].Rows.$[0]` errors "no results found" on an empty result; the alert rule still uses it since it always has rows), typed `columns` (string/number/timestamp). Vars: `'${database:csv}'` (All → allValue `*`), `'${vm}'`; time: `datetime(${__from:date:iso})`. Variable queries: `{queryType: "infinity", infinityQuery: {...}}`. Put logic in KQL functions, not panel JSON.
 - Infinity returns columns alphabetically → tables use an `organize` transformation with `indexByName`.
 - Database Capacity layout (rows): Overview (8 sparkline tiles: Needs attention = Watch + At risk via DashRiskHistory, Earliest full with displayName `$hero`, Storage used, Capacity, Growth/day, In 90 days, MAPE via DashForecastAccuracy(…, 1) as a plain number (no sparkline until a real accuracy history exists, Phase 6), Pipeline age via DashPipelineFreshness), Storage (stacked area, stacked daily-growth bars, hero chart for hidden var `$hero` = DashMostAtRisk), Growth patterns (weekday heatmap table, utilization, status), Compute (CPU-by-hour heatmap table, CPU by VM, VM tiles linking to `vm-cpu-forecast?var-vm=`), Pipeline (runs bar chart, capacity expansions); collapsed: Capacity table, All databases, About. Tile titles must fit at 1600 px (w2 tiles have no description; Grafana reserves menu space).
 - Long results → `partitionByValues` (labels; set `displayName: ${__field.labels.X}`); heatmaps → `groupingToMatrix` into a table with color-background cells. A stat `displayName` changes the name its `reduceOptions.fields` regex sees — use `fields: ""` then.
@@ -57,9 +58,12 @@ We work phase by phase; don't jump ahead unless asked.
 - Dashboard JSON is generated, then validated through `/api/ds/query` and a headless-browser check; after a Grafana restart, hard-reload open tabs (stale data-source list).
 - Never use `$labels`/`$values` in alerting provisioning files (Grafana env-expands `$VAR`); use `.Labels`/`.Values`. (`$[0]` in the root selector is left intact — verified.)
 - Edit dashboards in the UI → Export as JSON (not "for another instance") → replace the file.
+- Accuracy (Phase 6): keep **backtest** (rolling origin, `AccuracyBacktest*`, simulated on history) and **live** (`AccuracyLivePoints`/`ByRun`/`ByHorizon`: stored `DbForecastResults` growth_rate runs scored against `DbSize` that arrived later; horizon day 0 excluded) visibly separate and labelled. `AccuracyByRun` returns nothing until `minRuns` (3) runs have scored days; the panel's `noValue` shows "Builds up as daily runs accumulate". The MAPE tile stays a plain backtest number until live per-run accuracy can back a sparkline. Long-horizon backtest error is dominated by crm's one-off 85 GB load (2026-09-25).
+- Test live-accuracy logic before real runs exist by inlining `kql/10` with `DbForecastResults` replaced by time-shifted copies (`FakeRuns`); never ingest fake runs.
 
 ## Conventions
 - Python: `.venv` + `requirements.txt`. Scripts: `prepare_azure_vm_trace.py` (resumable), `generate_synthetic_db_growth.py` (seeded), `ingest.py --table VmCpu|VmInfo|DbSize|all` (queued ingestion, deduped by ingest-by tags).
 - Two app registrations: Grafana Viewer (`AZURE_CLIENT_ID`) and ingestor (`INGEST_CLIENT_ID`). Table/policy changes need the admin user in the ADX web UI. Never print secret values.
 - Never commit real secrets. `.env` is git-ignored; only `.env.example` with placeholders is tracked.
-- Run Grafana: `cp .env.example .env` (set values), then `docker compose up -d` → http://localhost:3001.
+- Run Grafana: `cp .env.example .env` (set values), then `docker compose up -d` → http://localhost:3001. Second copy: `GRAFANA_PORT=3011 docker compose -p <name> up -d` (used for the clean-clone reproducibility test; tear down with `down -v`).
+- `.env.example` must list every variable the repo reads (scripts, compose, provisioning, workflow); optional ones commented.

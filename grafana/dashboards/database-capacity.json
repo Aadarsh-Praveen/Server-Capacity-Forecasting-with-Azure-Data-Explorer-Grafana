@@ -80,7 +80,7 @@
           "ids": [
             12,
             14,
-            29
+            33
           ]
         }
       }
@@ -3847,13 +3847,811 @@
     },
     {
       "type": "row",
+      "title": "Accuracy",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 70
+      },
+      "panels": [],
+      "id": 26
+    },
+    {
+      "type": "timeseries",
+      "title": "Forecast error by backtest date (backtest)",
+      "description": "BACKTEST, not live results. Each point is a growth_rate forecast re-fitted on the history up to that date and scored on the next 30 days (MAPE). Per database (its colour) and for all selected databases (white). 30 origins; the panel's time range is fixed to them (AccuracyBacktest).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 71
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"AccuracyBacktest('${database:csv}', 30) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "Series",
+              "text": "Series",
+              "type": "string"
+            },
+            {
+              "selector": "MAPE",
+              "text": "MAPE",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "Series"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisSoftMin": 0,
+            "pointSize": 4
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "displayName": "${__field.labels.Series}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*telemetry.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9D7CF2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*crm.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E07FD6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*analytics.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*orders.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4FC4CF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*config.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A0A7B4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*All databases.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E8EAF0"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "timeFrom": "35d",
+      "timeShift": "28d",
+      "hideTimeOverride": true,
+      "id": 27
+    },
+    {
+      "type": "timeseries",
+      "title": "Live accuracy by run",
+      "description": "LIVE: each stored daily growth_rate run scored against the sizes that have arrived since (x = the run's day 0). MAPE, days 1\u20137 compares runs like for like; MAPE, all scored days covers everything a run can be scored on so far; bars = evaluated points (right axis). Last 30 days of runs; shown once 3 runs have scored days (AccuracyByRun).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 8,
+        "y": 71
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"AccuracyByRun('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "MAPE7d",
+              "text": "MAPE7d",
+              "type": "number"
+            },
+            {
+              "selector": "MAPE",
+              "text": "MAPE",
+              "type": "number"
+            },
+            {
+              "selector": "Points",
+              "text": "Points",
+              "type": "number"
+            },
+            {
+              "selector": "BandCoverage",
+              "text": "BandCoverage",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisSoftMin": 0,
+            "pointSize": 6
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "Builds up as daily runs accumulate (needs 3 scored runs)"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MAPE7d"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "MAPE, days 1\u20137"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MAPE"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "MAPE, all scored days"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#C0D8FF"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    4,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Points"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Evaluated points"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "bars"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 35
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "never"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "BandCoverage"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Actuals inside 95% band"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": false,
+                  "viz": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "timeFrom": "30d",
+      "hideTimeOverride": true,
+      "id": 28
+    },
+    {
+      "type": "table",
+      "title": "Error by horizon (MAPE)",
+      "description": "MAPE by how far ahead the forecast looked: backtest (90-day rolling-origin, 30 origins) next to live (stored runs scored so far), each with its number of evaluated points; In band = share of live actuals inside the 95% forecast range. Live buckets fill in as runs age: 8\u201330 days needs runs at least 8 days old (AccuracyByHorizon).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 71
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"AccuracyByHorizon('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Horizon",
+              "text": "Horizon",
+              "type": "string"
+            },
+            {
+              "selector": "SortKey",
+              "text": "SortKey",
+              "type": "number"
+            },
+            {
+              "selector": "BacktestMAPE",
+              "text": "BacktestMAPE",
+              "type": "number"
+            },
+            {
+              "selector": "BacktestPoints",
+              "text": "BacktestPoints",
+              "type": "number"
+            },
+            {
+              "selector": "LiveMAPE",
+              "text": "LiveMAPE",
+              "type": "number"
+            },
+            {
+              "selector": "LivePoints",
+              "text": "LivePoints",
+              "type": "number"
+            },
+            {
+              "selector": "LiveBandCoverage",
+              "text": "LiveBandCoverage",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "SortKey",
+                "desc": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "SortKey": true
+            },
+            "renameByName": {
+              "BacktestMAPE": "Backtest",
+              "BacktestPoints": "Points",
+              "LiveMAPE": "Live",
+              "LivePoints": "Points ",
+              "LiveBandCoverage": "In band"
+            },
+            "indexByName": {
+              "Horizon": 0,
+              "BacktestMAPE": 1,
+              "BacktestPoints": 2,
+              "LiveMAPE": 3,
+              "LivePoints": 4,
+              "LiveBandCoverage": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "minWidth": 50,
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "BacktestMAPE"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#73BF69",
+                      "value": null
+                    },
+                    {
+                      "color": "#FADE2A",
+                      "value": 5
+                    },
+                    {
+                      "color": "#F2495C",
+                      "value": 10
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "pending",
+                        "color": "#8E8E8E",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LiveMAPE"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#73BF69",
+                      "value": null
+                    },
+                    {
+                      "color": "#FADE2A",
+                      "value": 5
+                    },
+                    {
+                      "color": "#F2495C",
+                      "value": 10
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "pending",
+                        "color": "#8E8E8E",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "BacktestPoints"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LivePoints"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LiveBandCoverage"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "\u2014",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Horizon"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 82
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "id": 29
+    },
+    {
+      "type": "row",
       "title": "Capacity table",
       "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 70
+        "y": 79
       },
       "panels": [
         {
@@ -4454,10 +5252,10 @@
               "fields": ""
             }
           },
-          "id": 27
+          "id": 31
         }
       ],
-      "id": 26
+      "id": 30
     },
     {
       "type": "row",
@@ -4467,7 +5265,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 71
+        "y": 80
       },
       "panels": [
         {
@@ -5037,10 +5835,10 @@
           "repeat": "database",
           "repeatDirection": "h",
           "maxPerRow": 2,
-          "id": 29
+          "id": 33
         }
       ],
-      "id": 28
+      "id": 32
     },
     {
       "type": "row",
@@ -5050,7 +5848,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 72
+        "y": 81
       },
       "panels": [
         {
@@ -5064,12 +5862,12 @@
           },
           "options": {
             "mode": "markdown",
-            "content": "- **Forecast:** growth_rate \u2014 a trend fitted to each database's daily growth (one-off loads such as migrations ignored), extended 90 days. **Forecast range** is its 95% interval. **Compare methods = On** adds decompose_30d. Method comparison and backtests: README, Phase 3.\n- **Status:** At risk = full in < 30 days, Watch = < 60 days, Healthy otherwise. **Needs attention** = Watch + At risk.\n- **Forecast error:** MAPE of a 30-day growth_rate backtest (rolling origin). **Pipeline age:** hours since the last forecast run (daily, 06:00 UTC).\n- **Compute** uses a fixed 30-day Azure Public Dataset V2 trace; its panels shift their time range to the trace, so they never go empty. Per-VM forecasts: *VM CPU Forecast*.\n- **Capacity expansion** (simulated data): at 90% used, capacity is raised by 50%. **Alert:** *Database full within 30 days*."
+            "content": "- **Forecast:** growth_rate \u2014 a trend fitted to each database's daily growth (one-off loads such as migrations ignored), extended 90 days. **Forecast range** is its 95% interval. **Compare methods = On** adds decompose_30d. Method comparison and backtests: README, Phase 3.\n- **Status:** At risk = full in < 30 days, Watch = < 60 days, Healthy otherwise. **Needs attention** = Watch + At risk.\n- **Forecast error (MAPE tile):** MAPE of a 30-day growth_rate backtest. The **Accuracy** row separates the rolling-origin **backtest** (simulated on history) from **live** accuracy (stored daily runs scored as actuals arrive; builds up over time). **Pipeline age:** hours since the last forecast run (daily, 06:00 UTC).\n- **Compute** uses a fixed 30-day Azure Public Dataset V2 trace; its panels shift their time range to the trace, so they never go empty. Per-VM forecasts: *VM CPU Forecast*.\n- **Capacity expansion** (simulated data): at 90% used, capacity is raised by 50%. **Alert:** *Database full within 30 days*."
           },
-          "id": 31
+          "id": 35
         }
       ],
-      "id": 30
+      "id": 34
     }
   ]
 }

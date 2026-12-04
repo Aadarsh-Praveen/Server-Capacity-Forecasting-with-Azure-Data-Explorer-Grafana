@@ -1,0 +1,135 @@
+# Forecasting methods and backtests
+
+How the CPU and database forecasts work, why these methods were chosen, and how accurate they are. Summary in the [README](../README.md#key-results).
+
+Forecasts are computed in KQL. Every query is anchored to the data's latest timestamp (`max(Timestamp)`), not `now()`, and returns flat rows that Grafana can plot: `Timestamp`, an entity column, `Actual` (null in the future), `Forecast`, and `Lower` / `Upper` bounds.
+
+| File | What it does |
+|---|---|
+| `kql/03_forecast_cpu.kql` | Hourly resample, detected periods per VM, 3-day CPU forecast per VM, and an auto vs 24 h vs 168 h comparison chart |
+| `kql/04_forecast_db.kql` | 90-day database size forecast, a method comparison chart, and days until full for every database × method |
+| `kql/05_backtest.kql` | Backtests: CPU (last 3 days held out), CPU band calibration, DB (last 30 days held out; change to 60 days for the longer-horizon check) |
+| `kql/06_create_functions.kql` | Stored functions `ForecastVmCpu`, `ForecastDbSize`, `DbDaysUntilFull` (run as admin, one command at a time) |
+
+## Functions
+```kusto
+ForecastVmCpu()                       // horizon = 3d, step = 1h
+ForecastVmCpu(7d, 1h)
+ForecastDbSize()                      // 90 days, method = "growth_rate"
+ForecastDbSize(90, "both")            // growth_rate + decompose_30d comparison line
+DbDaysUntilFull()                     // same parameters as ForecastDbSize
+```
+The functions live in the `Forecast` folder of `ForecastDB`. Where auto-detect finds no clear period (vm-01, vm-07, vm-08, vm-09 and vm-10), the CPU forecast is a flat level with a band. In the backtest that still beat imposing a 24 h or 168 h season.
+
+`ForecastDbSize` history rows have `Method = "actual"`. Each forecast series starts on the last actual day, so the lines join. In `DbDaysUntilFull`, a database that does not fill within the horizon has a null `DaysUntilFull` and the status "Not within 90 days".
+
+## CPU: method and backtest
+**Chosen method:** `series_decompose_forecast` with auto-detected seasonality and an `avg` trend.
+
+**Ranking.** The last 3 days (72 hourly points) per VM were held out, and each method forecast them from the 27 days before. MAE is in CPU percentage points.
+
+| Method | Mean MAE | Median MAPE | VMs where best |
+|---|---|---|---|
+| **decompose auto / avg** | **4.19** | 17.6% | 2 |
+| decompose 24h / avg | 4.27 | 16.5% | 1 |
+| decompose 168h / avg | 4.51 | 13.5% | 1 |
+| decompose auto / linefit | 4.98 | 22.6% | 0 |
+| decompose 168h / linefit | 5.07 | 23.0% | 4 |
+| decompose 24h / linefit | 5.11 | 22.6% | 1 |
+| baseline: repeat last day | 5.32 | 22.0% | 0 |
+| baseline: same hour last week | 5.41 | 16.5% | 1 |
+
+**Results per VM for the chosen method.**
+
+| VM | MAE | MAPE | Baseline MAE (repeat last day) | Band coverage, in-sample band | Band coverage, out-of-sample band |
+|---|---|---|---|---|---|
+| vm-01 | 14.19 | 256%* | 14.89 | 95.8% | 95.8% |
+| vm-02 | 2.90 | 6.5% | 5.18 | 95.8% | 98.6% |
+| vm-03 | 0.54 | 6.4% | 0.90 | 65.3% | 94.4% |
+| vm-04 | 5.56 | 22.4% | 7.48 | 94.4% | 97.2% |
+| vm-05 | 0.31 | 0.6% | 0.30 | 98.6% | 98.6% |
+| vm-06 | 4.70 | 25.7% | 5.21 | 27.8% | 70.8% |
+| vm-07 | 1.28 | 21.1% | 1.47 | 65.3% | 97.2% |
+| vm-08 | 10.62 | 41.7% | 15.61 | 95.8% | 95.8% |
+| vm-09 | 1.43 | 17.6% | 1.71 | 100% | 100% |
+| vm-10 | 0.40 | 1.0% | 0.49 | 100% | 93.1% |
+| **Mean** | | | | **83.9%** | **94.2%** |
+
+\* vm-01 idles near 0% between bursts, which inflates MAPE. Read its MAE instead.
+
+**Why this method:**
+- **An `avg` trend beats `linefit` on 9 of 10 VMs.** A straight line fitted to 27 days drifts once it is extended 3 days ahead.
+- **The seasonality settings are close overall.** Auto picks the weekly period for the VMs that have one, so it adapts per VM. It beats the repeat-last-day baseline on 9 of 10 VMs; vm-05 is a tie.
+
+**The uncertainty band** is Forecast ± 1.96 × the RMSE of an out-of-sample backtest. The same model forecasts the final `horizon` of history from the data before it, and the errors there set the width.
+
+The in-sample residual band understated the real error: it covered only 28–65% of the held-out hours on vm-03, vm-06 and vm-07. A single scale factor didn't help, because the median ratio of out-of-sample to in-sample error was 0.99, so per-VM sizing was needed. Pooling more backtest windows made coverage slightly worse, so only the most recent window is used.
+
+The coverage figures in the table are honest out-of-sample numbers. The band was sized on days −6 to −3 and scored on days −3 to 0 (`05_backtest.kql` query 3). vm-06 stays low because it became more volatile in the final days. The live function sizes its band on the latest window, which includes that volatility, so the vm-06 band is now about ±12 points.
+
+## Database size: method and backtest
+**Chosen method:** `growth_rate` on all days, as the default:
+1. Take the daily increments.
+2. Replace outlier increments (`series_outliers` with |score| > 3, such as a one-time migration load) by interpolation.
+3. Fit a line to the cleaned increments with `series_fit_line`.
+4. Add them up forward from the last actual size.
+
+This makes size a quadratic that can follow accelerating growth, but a single jump can't bend it. The band is ±1.96 × the stdev of the cleaned increments × √(days ahead).
+
+**Comparison method:** `series_decompose_forecast` on the last 30 days (weekly season, linefit trend), available as `method = "decompose_30d"` or `"both"`.
+
+**Ranking (top methods).** Mean across the 5 databases. "Window" is the training span.
+
+| Method (window) | MAPE, 30-day holdout | MAE (GB), 30-day holdout | MAPE, 60-day holdout | MAE (GB), 60-day holdout |
+|---|---|---|---|---|
+| growth_rate, last 90 days | **0.27%** | **1.04** | 0.88% | 3.58 |
+| **growth_rate, all days** | 0.30% | 1.17 | **0.68%** | **2.77** |
+| fit_poly2 (quadratic), last 30 days | 0.54% | 2.22 | 53.9% | 128.2 |
+| series_fit_line, last 30 days | 0.72% | 3.29 | 10.9% | 27.6 |
+| decompose, last 30 days | 0.73% | 3.38 | 10.6% | 26.9 |
+| decompose, all days | 3.34% | 15.11 | 7.99% | 26.25 |
+| series_fit_line, all days | 3.41% | 15.37 | 8.03% | 26.34 |
+
+**Results per database for the chosen method (30-day holdout).**
+
+| Database | MAE (GB) | MAPE | Error on final day (GB) | Days until full (live forecast) |
+|---|---|---|---|---|
+| analytics | 1.85 | 0.28% | +3.7 | Not within 90 days |
+| config | 0.03 | 0.27% | 0.0 | Not within 90 days |
+| crm | 0.33 | 0.14% | −0.1 | Not within 90 days |
+| orders | 1.48 | 0.36% | +3.0 | Not within 90 days |
+| telemetry | 2.17 | 0.45% | +0.8 | **54 days (2027-01-26)** |
+
+**Why this method:**
+- **Linear methods underpredict accelerating growth.** `decompose` and `series_fit_line` underpredict telemetry by about 24–28 GB at day 30. They report it full in 63–73 days; the generator's formula says about 54. The weekly season adds little, because the weekly pattern is in the daily increments rather than in cumulative size.
+- **A plain quadratic is unstable.** `fit_poly2` overshoots by up to 84 GB at 60 days, and on all days it raises a false "full in 69 days" alarm for crm.
+- **Choosing the best method per database did not hold up.** In a nested test (select on days 91–120, score on 151–180) it picked a quadratic for crm, which scored 62.6 GB MAE.
+- **growth_rate on all days is the most robust.** It is best at the 60-day horizon and within 0.13 GB of the best at 30 days. On steady databases it errs high (+3 GB at 30 days), which is the safer direction for capacity planning.
+
+> **Caveat:** part of growth_rate's accuracy reflects how the synthetic data was generated. Each database grows at a linearly changing daily rate, with a weekly cycle and, for crm, a one-off migration jump. growth_rate assumes exactly that structure. Real databases (with purges, compression and step changes in retention) would need these backtests re-run before trusting it. `decompose_30d` is kept as a comparison line for that reason.
+
+## Accuracy tracking
+`kql/10_accuracy_functions.kql` (folder `Accuracy`) measures growth_rate accuracy in two ways, kept separate on purpose:
+
+| Function | What it returns |
+|---|---|
+| `AccuracyLivePoints(databases)` | **Live:** every stored growth_rate run in `DbForecastResults` scored against the `DbSize` values that have arrived since. One row per run, database and horizon day, with the error, absolute % error, and whether the actual fell inside the 95% band. Day 0 (the anchor) is never scored. |
+| `AccuracyByRun(databases, minRuns = 3)` | Live MAPE per run: `MAPE7d` (days 1–7, like-for-like across runs), `MAPE` (all scored days), evaluated `Points`, `BandCoverage`. No rows until `minRuns` runs have scored days. |
+| `AccuracyBacktestPoints(databases, origins = 30, horizonDays = 30)` | **Backtest:** rolling-origin growth_rate backtest on history. At each origin the method is refitted on the data up to that day and scored on the next `horizonDays` days. Same method as `DashForecastAccuracy` (the MAPE tile). |
+| `AccuracyBacktest(databases, origins = 30)` | Backtest MAPE (30-day horizon) per origin date, per database and for all selected databases together |
+| `AccuracyByHorizon(databases)` | MAPE by horizon bucket (1–7, 8–30, 31–90 days), backtest (90-day horizon, 30 origins) next to live, each with its number of evaluated points |
+
+Live accuracy starts the day after the first stored run and grows by one scored day per run per day. A bucket of 8–30 days needs runs that are at least 8 days old, and 31–90 days needs runs at least 31 days old. Until then, the dashboard says so instead of drawing a misleading chart.
+
+### Rolling-origin backtest (2026-12-04)
+growth_rate, 30 origins, all 5 databases.
+
+| Horizon | MAPE | Evaluated points |
+|---|---|---|
+| 1–7 days | 0.32% | 1,050 |
+| 8–30 days | 1.28% | 3,450 |
+| 31–90 days | 8.92% | 9,000 |
+
+The 30-day-horizon MAPE per origin averages **0.34%**, between 0.15% (crm) and 0.65% (telemetry).
+
+The 31–90-day figure is dominated by one event. crm received a one-off **85 GB migration load on 2026-09-25**, inside every 90-day window, and no trend method can predict a jump like that: crm's 31–90-day MAPE is 33.9%. For the other four databases it is 0.45–5.91% (about 2.7% on average). This is the limitation the method comparison above warns about: growth_rate ignores one-off loads when fitting, so the forecast stays stable, but it cannot anticipate them.
