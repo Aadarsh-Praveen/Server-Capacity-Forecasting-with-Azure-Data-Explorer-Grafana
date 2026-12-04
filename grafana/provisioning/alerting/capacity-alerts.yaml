@@ -1,0 +1,87 @@
+# Alert: any database whose growth_rate forecast reaches capacity within 30 days.
+# Evaluated hourly. The query is a one-line call to AlertDaysUntilFull()
+# (kql/08_create_dashboard_functions.kql) through the Infinity data source,
+# parsed with the JSONata backend parser (required for alerting). Databases not
+# full within the 90-day horizon report 999, so they never fire.
+# Notifications go to Grafana's default contact point / policy; see
+# contact-points.yaml.example and README (Phase 5) to add email or Slack.
+# Templates use .Labels / .Values rather than $labels / $values, because Grafana
+# expands $VARIABLES from the environment in provisioning files.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: database-capacity
+    folder: Capacity Alerts
+    interval: 1h
+    rules:
+      - uid: db-full-within-30d
+        title: Database full within 30 days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: adx-forecastdb
+            model:
+              {
+                "refId": "A",
+                "type": "json",
+                "source": "url",
+                "format": "table",
+                "parser": "backend",
+                "url": "/v1/rest/query",
+                "url_options": {
+                  "method": "POST",
+                  "body_type": "raw",
+                  "body_content_type": "application/json",
+                  "data": "{\"db\": \"ForecastDB\", \"csl\": \"AlertDaysUntilFull() | project Row = pack_all()\"}",
+                  "headers": [],
+                  "params": []
+                },
+                "root_selector": "Tables[0].Rows.$[0]",
+                "columns": [
+                  {
+                    "selector": "DatabaseName",
+                    "text": "DatabaseName",
+                    "type": "string"
+                  },
+                  {
+                    "selector": "DaysUntilFull",
+                    "text": "DaysUntilFull",
+                    "type": "number"
+                  }
+                ],
+                "filters": [],
+                "computed_columns": []
+              }
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 30
+        noDataState: NoData
+        execErrState: Error
+        for: 0s
+        isPaused: false
+        labels:
+          severity: warning
+          team: capacity
+        annotations:
+          summary: "{{ .Labels.DatabaseName }} is forecast to be full in {{ .Values.A.Value }} days"
+          description: "growth_rate forecast from the latest precompute run (AlertDaysUntilFull()). Expand capacity or reduce growth before then."
+          __dashboardUid__: db-capacity
+          __panelId__: "1"

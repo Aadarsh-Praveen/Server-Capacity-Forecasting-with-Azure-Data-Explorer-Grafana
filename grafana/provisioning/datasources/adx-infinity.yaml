@@ -1,0 +1,40 @@
+# Azure Data Explorer through the Infinity plugin (yesoreyeram-infinity-datasource
+# 4.1.8, Apache-2.0) and the ADX REST API: POST <cluster>/v1/rest/query with
+# {"db": ..., "csl": ...}. Auth: OAuth2 client credentials with the Viewer app.
+# Field names follow the plugin's settings schema (schema/v0alpha1/settings.json).
+#
+# Values are read from environment variables that docker-compose.yml passes in
+# from .env. No secret is stored in this file.
+apiVersion: 1
+
+datasources:
+  - name: ForecastDB (ADX REST)
+    uid: adx-forecastdb
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    isDefault: true
+    editable: false
+    # Base URL: panel queries use the relative path /v1/rest/query, so no
+    # dashboard file contains the cluster address.
+    url: ${ADX_CLUSTER_URI}
+    jsonData:
+      auth_method: oauth2
+      oauth2:
+        oauth2_type: client_credentials
+        client_id: ${AZURE_CLIENT_ID}
+        token_url: https://login.microsoftonline.com/${AZURE_TENANT_ID}/oauth2/v2.0/token
+        scopes:
+          - ${ADX_CLUSTER_URI}/.default
+      allowedHosts:
+        - ${ADX_CLUSTER_URI}
+      timeoutInSeconds: 60
+      # "Save & test" runs a trivial query instead of only fetching a token.
+      customHealthCheckEnabled: true
+      customHealthCheckUrl: ${ADX_CLUSTER_URI}/v1/rest/query
+      customHealthCheckUrlOptions:
+        method: POST
+        body_type: raw
+        body_content_type: application/json
+        data: '{"db": "${ADX_DATABASE}", "csl": "print ok = 1"}'
+    secureJsonData:
+      oauth2ClientSecret: ${AZURE_CLIENT_SECRET}

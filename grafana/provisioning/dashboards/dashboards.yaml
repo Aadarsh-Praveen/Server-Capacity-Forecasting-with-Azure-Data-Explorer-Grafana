@@ -1,0 +1,17 @@
+# Loads every dashboard JSON in grafana/dashboards (mounted at /etc/grafana/dashboards).
+# Dashboards are read-only in the UI: edit, then export the JSON and replace the file
+# (see README, Phase 5). Changes to the files are picked up within 30 seconds.
+apiVersion: 1
+
+providers:
+  - name: capacity-forecasting
+    orgId: 1
+    folder: Capacity Forecasting
+    folderUid: capacity-forecasting
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

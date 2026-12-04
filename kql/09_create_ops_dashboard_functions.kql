@@ -1,0 +1,223 @@
+// Phase 5 — functions for the operations-style Database Capacity dashboard
+// (overview sparklines, storage and growth patterns, compute, pipeline).
+// Run as database admin in the ADX web UI, ONE COMMAND AT A TIME, after 08.
+// All commands are idempotent.
+//
+// Same conventions as 08: `databases` is a comma-separated list or "*", and
+// each panel calls one function plus `| project Row = pack_all()`.
+// Results are long (one row per entity and timestamp); Grafana splits them
+// into series with a "Partition by values" transformation.
+
+// 1. Fleet storage per day: used and capacity (history), growth_rate forecast
+//    total and capacity (future, from day 0). Overview tiles and the
+//    capacity line of the stacked storage chart.
+.create-or-alter function with (folder = "Dashboard", docstring = "Daily fleet used, capacity and forecast total for a time range")
+DashFleetStorage(databases: string, fromTime: datetime, toTime: datetime) {
+    let sel = split(databases, ",");
+    union
+        (DbSize
+         | where databases == "*" or DatabaseName in (sel)
+         | summarize UsedGB = sum(SizeGB), CapacityGB = sum(CapacityGB) by Timestamp),
+        (LatestDbForecast()
+         | where Method == "growth_rate" and (databases == "*" or DatabaseName in (sel))
+         | summarize ForecastGB = sum(Forecast), CapacityGB = sum(CapacityGB) by Timestamp)
+    | where Timestamp between (fromTime .. toTime)
+    | summarize UsedGB = round(take_any(UsedGB), 1), ForecastGB = round(take_any(ForecastGB), 1), CapacityGB = max(CapacityGB) by Timestamp
+    | extend UsedPct = round(100 * UsedGB / CapacityGB, 1)
+    | order by Timestamp asc
+}
+
+// 2. Risk per forecast run (growth_rate): databases needing attention (full
+//    in < 60 days), at risk (< 30) and the earliest days until full (999 =
+//    none within 90 days). Sparklines of the Needs attention / Earliest
+//    full tiles; the last row equals the current state (latest run).
+.create-or-alter function with (folder = "Dashboard", docstring = "Needs-attention count and earliest days until full per forecast run")
+DashRiskHistory(databases: string = "*") {
+    let sel = split(databases, ",");
+    DbCapacityResults
+    | where Method == "growth_rate" and (databases == "*" or DatabaseName in (sel))
+    | summarize Total = count(), NeedsAttention = countif(DaysUntilFull < 60), AtRisk = countif(DaysUntilFull < 30),
+                EarliestDays = min(DaysUntilFull) by Timestamp = GeneratedAt
+    | extend EarliestDays = coalesce(EarliestDays, 999)
+    | order by Timestamp asc
+}
+
+// 3. Forecast accuracy: rolling-origin backtest of growth_rate (all days, as
+//    in 06). For each of the last `origins` days, fit on the data before a
+//    30-day holdout ending that day, forecast the holdout and score it.
+//    MAPE is averaged over the selected databases; the last row is the
+//    backtest ending on the latest day (= kql/05 query 4). The dashboard
+//    tile calls it with origins = 1 (latest backtest only).
+.create-or-alter function with (folder = "Dashboard", docstring = "Mean MAPE of a 30-day growth_rate backtest per evaluation end day (rolling origin)")
+DashForecastAccuracy(databases: string = "*", origins: int = 30) {
+    let sel = split(databases, ",");
+    let points = 30;
+    let histStart = toscalar(DbSize | summarize min(Timestamp));
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    DbSize
+    | where databases == "*" or DatabaseName in (sel)
+    | make-series ActRaw = avg(SizeGB) default = double(null) on Timestamp from histStart to lastDay + 1d step 1d by DatabaseName
+    | extend Act = series_fill_linear(ActRaw)
+    | extend n = array_length(Act)
+    | mv-expand o = range(0, origins - 1, 1) to typeof(int)
+    | extend W = n - o - points
+    | extend Train = array_slice(Act, 0, W - 1)
+    | extend Inc = series_subtract(array_slice(Train, 1, W - 1), array_slice(Train, 0, W - 2))
+    | extend IncC = series_fill_linear(array_iff(series_greater(series_abs(series_outliers(Inc)), 3.0), repeat(real(null), W - 1), Inc))
+    | extend Rate = series_fit_line_dynamic(IncC)
+    | extend F = series_add(series_iir(series_add(series_multiply(range(W - 1, W + points - 2, 1), todouble(Rate.slope)), todouble(Rate.interception)), dynamic([1]), dynamic([1, -1])), todouble(Train[W - 1]))
+    | extend A = array_slice(ActRaw, W, W + points - 1)
+    | mv-expand A to typeof(double), F to typeof(double)
+    | where A > 0
+    | summarize MAPE = 100 * avg(abs(A - F) / A) by DatabaseName, o
+    | summarize MAPE = round(avg(MAPE), 2) by Timestamp = lastDay - o * 1d
+    | order by Timestamp asc
+}
+
+// 4. Pipeline freshness: hours since the previous forecast run, at each run
+//    and now. The last row (now) is the current staleness.
+.create-or-alter function with (folder = "Dashboard", docstring = "Hours since the previous forecast run, at each run and now")
+DashPipelineFreshness() {
+    let runs = union CpuForecastResults, DbForecastResults, DbCapacityResults
+        | summarize GeneratedAt = max(GeneratedAt) by RunId
+        | order by GeneratedAt asc
+        | extend Prev = prev(GeneratedAt);
+    union
+        (runs | where isnotnull(Prev) | project Timestamp = GeneratedAt, HoursSinceRun = round((GeneratedAt - Prev) / 1h, 1)),
+        (runs | summarize Last = max(GeneratedAt) | project Timestamp = now(), HoursSinceRun = round((now() - Last) / 1h, 1))
+    | order by Timestamp asc
+}
+
+// 5. Size per database per day for a stacked chart: actual (DbSize) and the
+//    growth_rate forecast from day 0 (latest run).
+.create-or-alter function with (folder = "Dashboard", docstring = "Daily actual and forecast size per database for a time range (stacked chart)")
+DashDbStack(databases: string, fromTime: datetime, toTime: datetime) {
+    let sel = split(databases, ",");
+    union
+        (DbSize | where databases == "*" or DatabaseName in (sel) | project Timestamp, DatabaseName, ActualGB = SizeGB),
+        (LatestDbForecast() | where Method == "growth_rate" and (databases == "*" or DatabaseName in (sel))
+         | project Timestamp, DatabaseName, ForecastGB = round(Forecast, 1))
+    | where Timestamp between (fromTime .. toTime)
+    | order by DatabaseName asc, Timestamp asc
+}
+
+// 6. Daily growth (size increment, GB) per database over the last `windowDays` days.
+.create-or-alter function with (folder = "Dashboard", docstring = "Daily size increment per database over the last N days")
+DashDbDailyGrowth(databases: string = "*", windowDays: int = 60) {
+    let sel = split(databases, ",");
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    DbSize
+    | where (databases == "*" or DatabaseName in (sel)) and Timestamp >= lastDay - (windowDays + 1) * 1d
+    | order by DatabaseName asc, Timestamp asc
+    | extend GrowthGB = iff(prev(DatabaseName) == DatabaseName, round(SizeGB - prev(SizeGB), 2), real(null))
+    | where Timestamp > lastDay - windowDays * 1d
+    | project Timestamp, DatabaseName, GrowthGB
+}
+
+// 7. Average daily growth by weekday per database (all history). One-off
+//    loads (outlier increments, |score| > 3, as in the forecast) are left
+//    out so they don't paint a single weekday. Rows Mon..Sun.
+.create-or-alter function with (folder = "Dashboard", docstring = "Average daily growth by weekday per database, outlier days excluded")
+DashGrowthByWeekday(databases: string = "*") {
+    let sel = split(databases, ",");
+    DbSize
+    | where databases == "*" or DatabaseName in (sel)
+    | make-series Size = avg(SizeGB) default = double(null) on Timestamp step 1d by DatabaseName
+    | extend Inc = series_subtract(array_slice(Size, 1, -1), array_slice(Size, 0, -2)), Day = array_slice(Timestamp, 1, -1)
+    | extend Score = series_outliers(Inc)
+    | mv-expand Day to typeof(datetime), Inc to typeof(double), Score to typeof(double)
+    | where isnotnull(Inc) and abs(Score) <= 3.0
+    | extend Dow = toint(dayofweek(Day) / 1d)
+    | summarize AvgGrowthGB = round(avg(Inc), 2) by DatabaseName, Dow
+    | extend Weekday = tostring(dynamic(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])[Dow]), SortKey = (Dow + 6) % 7
+    | order by SortKey asc, DatabaseName asc
+    | project Weekday, DatabaseName, AvgGrowthGB
+}
+
+// 8. Average CPU by hour of day (UTC) per VM over the last 30 days of the
+//    trace (anchored to the trace end, so it never goes empty).
+.create-or-alter function with (folder = "Dashboard", docstring = "Average CPU by hour of day per VM, last 30 days of the trace")
+DashCpuByHour() {
+    let traceEnd = toscalar(VmCpu | summarize max(Timestamp));
+    VmCpu
+    | where Timestamp > traceEnd - 30d
+    | summarize AvgCpu = round(avg(AvgCpu), 1) by VmLabel, H = hourofday(Timestamp)
+    | order by VmLabel asc, H asc
+    | project VmLabel, Hour = strcat(iff(H < 10, "0", ""), H), AvgCpu
+}
+
+// 9. CPU per VM over the whole trace, binned by `binSize` (history only, up to
+//    the last full bin). CPU by VM chart (4h) and VM load tiles (6h).
+.create-or-alter function with (folder = "Dashboard", docstring = "Binned average CPU per VM over the trace")
+DashVmFleetCpu(binSize: timespan = 1h) {
+    let traceEnd = toscalar(VmCpu | summarize bin(max(Timestamp), binSize));
+    VmCpu
+    | where Timestamp < traceEnd
+    | summarize AvgCpu = round(avg(AvgCpu), 2) by VmLabel, Timestamp = bin(Timestamp, binSize)
+    | order by VmLabel asc, Timestamp asc
+}
+
+// 10. Time shift that moves "now" back to the end of the static VM trace, as
+//     a Grafana duration (e.g. "23h"). Feeds the hidden $vmshift variable;
+//     Compute panels use relative time 30d + time shift $vmshift, so they
+//     always show the trace however old it gets.
+.create-or-alter function with (folder = "Dashboard", docstring = "Hours from the end of the VM trace to now, as a Grafana time shift")
+DashVmTraceShift() {
+    VmCpu
+    | summarize TraceEnd = max(Timestamp)
+    | project Shift = strcat(max_of(tolong((now() - TraceEnd) / 1h), 0), "h")
+}
+
+// 11. Forecast runs: one row per RunId with rows written per result table.
+.create-or-alter function with (folder = "Dashboard", docstring = "Forecast runs with rows per result table")
+DashPipelineRuns() {
+    union withsource = T CpuForecastResults, DbForecastResults, DbCapacityResults
+    | summarize Timestamp = max(GeneratedAt), CpuRows = countif(T == "CpuForecastResults"), DbRows = countif(T == "DbForecastResults"),
+                CapacityRows = countif(T == "DbCapacityResults") by RunId
+    | extend TotalRows = CpuRows + DbRows + CapacityRows
+    | order by Timestamp asc
+}
+
+// 12. Capacity expansions: days on which a database's CapacityGB changed
+//     (the simulator raises it by 50% once size passes 90%).
+.create-or-alter function with (folder = "Dashboard", docstring = "Capacity changes per database (simulated expansions)")
+DashCapacityExpansions(databases: string = "*") {
+    let sel = split(databases, ",");
+    DbSize
+    | where databases == "*" or DatabaseName in (sel)
+    | order by DatabaseName asc, Timestamp asc
+    | extend PrevCapacity = iff(prev(DatabaseName) == DatabaseName, prev(CapacityGB), real(null)),
+             PrevSize = iff(prev(DatabaseName) == DatabaseName, prev(SizeGB), real(null))
+    | where isnotnull(PrevCapacity) and CapacityGB != PrevCapacity
+    | project Timestamp, Database = DatabaseName, FromGB = PrevCapacity, ToGB = CapacityGB, UsedPctBefore = round(100 * PrevSize / PrevCapacity, 1)
+}
+
+// 13. Database tiles: size per database per day over the last `windowDays`
+//     days, with the current Status (as in DashCapacityTable). Grafana makes
+//     one tile per database (size + sparkline) and colours it by Status.
+.create-or-alter function with (folder = "Dashboard", docstring = "Daily size per database with current status, for the database tile grid")
+DashDbTiles(databases: string = "*", windowDays: int = 90) {
+    let sel = split(databases, ",");
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    let status = DashCapacityTable(databases) | project DatabaseName = Database, Status, RiskRank, UsedPct;
+    DbSize
+    | where (databases == "*" or DatabaseName in (sel)) and Timestamp > lastDay - windowDays * 1d
+    | join kind=inner status on DatabaseName
+    | order by RiskRank asc, Timestamp asc
+    | project Timestamp, DatabaseName, Status, UsedPct, SizeGB = round(SizeGB, 1)
+}
+
+// 14. Forecast period (first to last forecast day of the latest run). The
+//     dashboard draws ForecastStart (= last actual day) as a thin vertical
+//     "Today" line (point annotation); ForecastEnd is kept for other uses.
+.create-or-alter function with (folder = "Dashboard", docstring = "Start and end of the forecast period; the start feeds the Today annotation")
+DashForecastPeriod() {
+    LatestDbForecast()
+    | summarize ForecastStart = min(Timestamp), ForecastEnd = max(Timestamp)
+    | extend Label = "Today: last actual day, forecast starts (latest run)"
+}
+
+// 15. Check
+.show functions
+| where Folder == "Dashboard"
+| project Name, Parameters, DocString

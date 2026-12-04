@@ -1,0 +1,37 @@
+# Example contact points and notification policy. Grafana only loads *.yaml /
+# *.yml files, so this file is ignored until you copy it:
+#   cp grafana/provisioning/alerting/contact-points.yaml.example \
+#      grafana/provisioning/alerting/contact-points.yaml
+# then keep the receivers you want, put their values in .env, pass those
+# variables to the container in docker-compose.yml, and restart Grafana.
+# Never commit a real webhook URL or password; use ${VAR} references.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: capacity-email
+    receivers:
+      - uid: capacity-email
+        type: email
+        settings:
+          # Email also needs SMTP: set GF_SMTP_ENABLED=true, GF_SMTP_HOST,
+          # GF_SMTP_USER, GF_SMTP_PASSWORD, GF_SMTP_FROM_ADDRESS in docker-compose.yml.
+          addresses: ${ALERT_EMAIL_TO}
+          singleEmail: true
+  - orgId: 1
+    name: capacity-slack
+    receivers:
+      - uid: capacity-slack
+        type: slack
+        settings:
+          # Slack incoming webhook URL (https://api.slack.com/messaging/webhooks)
+          url: ${SLACK_WEBHOOK_URL}
+
+policies:
+  - orgId: 1
+    receiver: capacity-email
+    group_by: ["grafana_folder", "alertname"]
+    routes:
+      - receiver: capacity-slack
+        object_matchers:
+          - ["team", "=", "capacity"]

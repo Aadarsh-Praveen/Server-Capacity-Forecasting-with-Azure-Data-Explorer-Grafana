@@ -1,0 +1,183 @@
+// Phase 5 — dashboard and alert functions.
+// Run as database admin in the ADX web UI, ONE COMMAND AT A TIME, after 07.
+// All commands are idempotent.
+//
+// Grafana queries ADX through the Infinity plugin (REST API), so every panel
+// body is a one-line call to one of these functions plus `| project Row =
+// pack_all()`. All logic lives here, not in the dashboard JSON.
+//
+// Parameters:
+//   databases  comma-separated database names, or "*" for all
+//              (Grafana: ${database:csv}, with "All" sent as "*")
+//   fromTime / toTime  the dashboard time range
+//              (Grafana: datetime(${__from:date:iso}), datetime(${__to:date:iso}))
+// Forecast rows come from the latest precompute run (Latest*() in 07).
+
+// 1. Variable values: VM labels
+.create-or-alter function with (folder = "Dashboard", docstring = "VM labels for the $vm variable")
+DashVms() {
+    VmInfo
+    | distinct VmLabel
+    | order by VmLabel asc
+}
+
+
+// 2. Capacity table / status table / utilization bar gauge (one row per
+//    database): size, % used, avg daily growth (last 30 days), growth_rate
+//    forecast at +30/+60/+90 days, days until full (both methods), predicted
+//    full date, Status (At risk < 30 days, Watch < 60, Healthy) and RiskRank
+//    (1 = most at risk) for explicit sorting in Grafana.
+.create-or-alter function with (folder = "Dashboard", docstring = "Capacity table per database with status and risk rank")
+DashCapacityTable(databases: string = "*") {
+    let sel = split(databases, ",");
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    let day0 = toscalar(LatestDbForecast() | summarize min(Timestamp));
+    let fc = LatestDbForecast()
+        | where Method == "growth_rate"
+        | summarize Forecast30d = take_anyif(Forecast, Timestamp == day0 + 30d),
+                    Forecast60d = take_anyif(Forecast, Timestamp == day0 + 60d),
+                    Forecast90d = take_anyif(Forecast, Timestamp == day0 + 90d) by DatabaseName;
+    let days = LatestDbCapacity()
+        | summarize DaysUntilFullGrowthRate = take_anyif(DaysUntilFull, Method == "growth_rate"),
+                    DaysUntilFullDecompose30d = take_anyif(DaysUntilFull, Method == "decompose_30d"),
+                    FullDate = take_anyif(FullDate, Method == "growth_rate") by DatabaseName;
+    DbSize
+    | where databases == "*" or DatabaseName in (sel)
+    | summarize arg_max(Timestamp, SizeGB, CapacityGB), Size30dAgo = take_anyif(SizeGB, Timestamp == lastDay - 30d) by ServerName, DatabaseName
+    | join kind=leftouter fc on DatabaseName
+    | join kind=leftouter days on DatabaseName
+    | extend UsedPct = round(100 * SizeGB / CapacityGB, 1)
+    | order by coalesce(DaysUntilFullGrowthRate, 999) asc, UsedPct desc, DatabaseName asc
+    | extend RiskRank = row_number()
+    | project RiskRank, Database = DatabaseName, Server = ServerName, SizeGB = round(SizeGB, 1), CapacityGB, UsedPct,
+              AvgDailyGrowthGB = round((SizeGB - Size30dAgo) / 30, 2),
+              Forecast30d = round(Forecast30d, 1), Forecast60d = round(Forecast60d, 1), Forecast90d = round(Forecast90d, 1),
+              DaysUntilFullGrowthRate, DaysUntilFullDecompose30d, FullDate,
+              Status = case(DaysUntilFullGrowthRate < 30, "At risk", DaysUntilFullGrowthRate < 60, "Watch", "Healthy")
+}
+
+// 3. Variable values: database names, most at risk first (same RiskRank as
+//    DashCapacityTable). Repeated per-database panels follow this order.
+//    Run after DashCapacityTable (it calls it).
+.create-or-alter function with (folder = "Dashboard", docstring = "Database names for the $database variable, most at risk first")
+DashDatabases() {
+    DashCapacityTable("*")
+    | order by RiskRank asc
+    | project DatabaseName = Database
+}
+
+// 4. Time series per database (one row per day): actual size, growth_rate
+//    forecast + band, decompose_30d forecast, capacity (history + forecast),
+//    and FullMarker = the forecast value on the predicted full date (null on
+//    every other day), drawn as a marker.
+//    Risk-zone bounds for background bands: Zone75 / Zone90 = 75% / 90% of
+//    that day's capacity (so they step up with a capacity expansion) and
+//    ZoneTop = top of the red zone, 5% above the highest value in the range.
+.create-or-alter function with (folder = "Dashboard", docstring = "Daily size, forecasts, band, capacity, risk zones and full-date marker per database for a time range")
+DashDbSeries(databases: string, fromTime: datetime, toTime: datetime) {
+    let sel = split(databases, ",");
+    let fc = LatestDbForecast() | where databases == "*" or DatabaseName in (sel);
+    let full = LatestDbCapacity() | where Method == "growth_rate" and isnotnull(FullDate) | project DatabaseName, FullDate;
+    let s = materialize(union
+        (DbSize | where databases == "*" or DatabaseName in (sel) | project Timestamp, DatabaseName, Actual = SizeGB, CapacityGB),
+        (fc | where Method == "growth_rate" | project Timestamp, DatabaseName, GrowthRate = Forecast, GrowthLower = Lower, GrowthUpper = Upper, CapacityGB),
+        (fc | where Method == "decompose_30d" | project Timestamp, DatabaseName, Decompose30d = Forecast)
+    | where Timestamp between (fromTime .. toTime)
+    | summarize Actual = take_any(Actual), GrowthRate = take_any(GrowthRate), GrowthLower = take_any(GrowthLower),
+                GrowthUpper = take_any(GrowthUpper), Decompose30d = take_any(Decompose30d), CapacityGB = max(CapacityGB)
+        by DatabaseName, Timestamp);
+    let top = s
+        | summarize ZoneTop = round(1.05 * max_of(coalesce(max(Actual), 0.0), coalesce(max(GrowthUpper), 0.0), coalesce(max(Decompose30d), 0.0), coalesce(max(CapacityGB), 0.0)), 0)
+            by DatabaseName;
+    s
+    | join kind=leftouter full on DatabaseName
+    | join kind=leftouter top on DatabaseName
+    | extend FullMarker = iff(Timestamp == FullDate, GrowthRate, real(null)),
+             Zone75 = round(0.75 * CapacityGB, 1), Zone90 = round(0.9 * CapacityGB, 1)
+    | project-away DatabaseName1, DatabaseName2, FullDate
+    | order by DatabaseName asc, Timestamp asc
+}
+
+// 5. Time series for one VM (hourly): actual avg and peak CPU from VmCpu,
+//    forecast + band and peak forecast from the latest precompute run.
+//    History stops before the last (partial) hour, where the forecast starts.
+.create-or-alter function with (folder = "Dashboard", docstring = "Hourly actual CPU, forecast and band for one VM and time range")
+DashVmSeries(vm: string, fromTime: datetime, toTime: datetime) {
+    let histEnd = toscalar(VmCpu | summarize bin(max(Timestamp), 1h));
+    union
+        (VmCpu
+         | where VmLabel == vm and Timestamp < histEnd and Timestamp between (fromTime .. toTime)
+         | summarize Actual = round(avg(AvgCpu), 2), ActualPeak = round(max(MaxCpu), 2) by Timestamp = bin(Timestamp, 1h)),
+        (LatestCpuForecast()
+         | where VmLabel == vm and Timestamp between (fromTime .. toTime)
+         | project Timestamp, Forecast, Lower, Upper, PeakForecast)
+    | order by Timestamp asc
+}
+
+// 6. VM table: category and size, 30-day CPU stats, next-3-day forecast
+//    stats, and whether auto-detection found a seasonal pattern (the
+//    forecast is not a flat level).
+.create-or-alter function with (folder = "Dashboard", docstring = "VM overview table: category, cores, CPU stats, forecast peak, seasonality")
+DashVmTable() {
+    let fc = LatestCpuForecast()
+        | summarize AvgForecast3d = round(avg(Forecast), 1), PeakForecast3d = round(max(PeakForecast), 1),
+                    FcRange = max(Forecast) - min(Forecast) by VmLabel;
+    VmCpu
+    | summarize AvgCpu30d = round(avg(AvgCpu), 1), PeakCpu30d = round(max(MaxCpu), 1) by VmLabel
+    | join kind=leftouter VmInfo on VmLabel
+    | join kind=leftouter fc on VmLabel
+    | project VM = VmLabel, Category = VmCategory, Cores = CoreBucket, MemoryGB = MemoryBucket,
+              AvgCpu30d, PeakCpu30d, AvgForecast3d, PeakForecast3d,
+              SeasonalPattern = iff(FcRange > 0.01, "Yes", "No (flat level)")
+    | order by VM asc
+}
+
+// 7. Alert: days until full (growth_rate) per database as a number;
+//    999 when not within the horizon, so it never fires.
+.create-or-alter function with (folder = "Dashboard", docstring = "Alert input: growth_rate days until full per database (999 = not within horizon)")
+AlertDaysUntilFull() {
+    LatestDbCapacity()
+    | where Method == "growth_rate"
+    | project DatabaseName, DaysUntilFull = todouble(coalesce(DaysUntilFull, 999))
+}
+
+// 8. Most at-risk database among the selection (fewest growth_rate days
+//    until full, then highest % used). Feeds the hidden $hero variable that
+//    picks the full-width chart.
+.create-or-alter function with (folder = "Dashboard", docstring = "Name of the most at-risk database in the selection")
+DashMostAtRisk(databases: string = "*") {
+    DashCapacityTable(databases)
+    | top 1 by RiskRank asc
+    | project DatabaseName = Database
+}
+
+// 9. Fleet growth per day over the last 30 days (sum of the selected
+//     databases' daily size increments).
+.create-or-alter function with (folder = "Dashboard", docstring = "Daily fleet growth (GB/day) over the last 30 days")
+DashFleetGrowth(databases: string = "*") {
+    let sel = split(databases, ",");
+    let lastDay = toscalar(DbSize | summarize max(Timestamp));
+    DbSize
+    | where (databases == "*" or DatabaseName in (sel)) and Timestamp between ((lastDay - 31d) .. lastDay)
+    | order by DatabaseName asc, Timestamp asc
+    | extend GrowthGB = iff(prev(DatabaseName) == DatabaseName, SizeGB - prev(SizeGB), real(null))
+    | where Timestamp > lastDay - 30d
+    | summarize GrowthGB = round(sum(GrowthGB), 2) by Timestamp
+    | order by Timestamp asc
+}
+
+// 10. Fleet total size: growth_rate forecast summed over the selected
+//     databases, from the last actual day (day 0) to +90 days.
+.create-or-alter function with (folder = "Dashboard", docstring = "Forecast total storage of the selection, day 0 to +90 days")
+DashFleetForecast(databases: string = "*") {
+    let sel = split(databases, ",");
+    LatestDbForecast()
+    | where Method == "growth_rate" and (databases == "*" or DatabaseName in (sel))
+    | summarize TotalGB = round(sum(Forecast), 1) by Timestamp
+    | order by Timestamp asc
+}
+
+// 11. Check
+.show functions
+| where Folder == "Dashboard"
+| project Name, Parameters, DocString

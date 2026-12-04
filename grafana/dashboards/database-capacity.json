@@ -1,0 +1,5075 @@
+{
+  "uid": "db-capacity",
+  "title": "Database Capacity",
+  "description": "Capacity operations for ForecastDB: fleet KPIs, storage and growth, compute load, forecast pipeline (precomputed daily).",
+  "tags": [
+    "capacity",
+    "forecast",
+    "adx"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 0,
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-120d",
+    "to": "now+90d"
+  },
+  "refresh": "",
+  "timepicker": {},
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "links": [
+    {
+      "title": "VM CPU Forecast",
+      "type": "link",
+      "url": "/d/vm-cpu-forecast",
+      "icon": "dashboard",
+      "targetBlank": false
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "name": "Today",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "adx-forecastdb"
+        },
+        "enable": true,
+        "hide": false,
+        "iconColor": "rgba(204, 204, 220, 0.7)",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashForecastPeriod() | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "ForecastStart",
+              "text": "time",
+              "type": "timestamp"
+            },
+            {
+              "selector": "Label",
+              "text": "text",
+              "type": "string"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        },
+        "filter": {
+          "exclude": false,
+          "ids": [
+            12,
+            14,
+            29
+          ]
+        }
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "database",
+        "label": "Database",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "adx-forecastdb"
+        },
+        "query": {
+          "refId": "variable",
+          "queryType": "infinity",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "adx-forecastdb"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "parser": "backend",
+            "url": "/v1/rest/query",
+            "url_options": {
+              "method": "POST",
+              "body_type": "raw",
+              "body_content_type": "application/json",
+              "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashDatabases() | project Row = pack_all()\"}",
+              "headers": [],
+              "params": []
+            },
+            "root_selector": "$append([], Tables[0].Rows.$[0])",
+            "columns": [
+              {
+                "selector": "DatabaseName",
+                "text": "DatabaseName",
+                "type": "string"
+              }
+            ],
+            "filters": [],
+            "computed_columns": []
+          }
+        },
+        "definition": "DashDatabases()",
+        "refresh": 1,
+        "sort": 0,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "allValue": "*",
+        "description": "Databases to include, most at risk first."
+      },
+      {
+        "name": "compare",
+        "label": "Compare methods",
+        "type": "custom",
+        "query": "Off : .*Decompose30d,On : none",
+        "current": {
+          "selected": true,
+          "text": "Off",
+          "value": ".*Decompose30d"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Off",
+            "value": ".*Decompose30d"
+          },
+          {
+            "selected": false,
+            "text": "On",
+            "value": "none"
+          }
+        ],
+        "multi": false,
+        "includeAll": false,
+        "allowCustomValue": false,
+        "hide": 0,
+        "skipUrlSync": false,
+        "description": "Off: growth_rate forecast only. On: also show the decompose_30d forecast."
+      },
+      {
+        "name": "hero",
+        "label": "Most at risk",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "adx-forecastdb"
+        },
+        "query": {
+          "refId": "variable",
+          "queryType": "infinity",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "adx-forecastdb"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "parser": "backend",
+            "url": "/v1/rest/query",
+            "url_options": {
+              "method": "POST",
+              "body_type": "raw",
+              "body_content_type": "application/json",
+              "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashMostAtRisk('${database:csv}') | project Row = pack_all()\"}",
+              "headers": [],
+              "params": []
+            },
+            "root_selector": "$append([], Tables[0].Rows.$[0])",
+            "columns": [
+              {
+                "selector": "DatabaseName",
+                "text": "DatabaseName",
+                "type": "string"
+              }
+            ],
+            "filters": [],
+            "computed_columns": []
+          }
+        },
+        "definition": "DashMostAtRisk('${database:csv}')",
+        "refresh": 1,
+        "sort": 0,
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "options": [],
+        "hide": 2,
+        "description": "Most at-risk database in the selection (DashMostAtRisk); drives the main chart."
+      },
+      {
+        "name": "vmshift",
+        "label": "VM trace shift",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "adx-forecastdb"
+        },
+        "query": {
+          "refId": "variable",
+          "queryType": "infinity",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "adx-forecastdb"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "parser": "backend",
+            "url": "/v1/rest/query",
+            "url_options": {
+              "method": "POST",
+              "body_type": "raw",
+              "body_content_type": "application/json",
+              "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashVmTraceShift() | project Row = pack_all()\"}",
+              "headers": [],
+              "params": []
+            },
+            "root_selector": "$append([], Tables[0].Rows.$[0])",
+            "columns": [
+              {
+                "selector": "Shift",
+                "text": "Shift",
+                "type": "string"
+              }
+            ],
+            "filters": [],
+            "computed_columns": []
+          }
+        },
+        "definition": "DashVmTraceShift()",
+        "refresh": 1,
+        "sort": 0,
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "options": [],
+        "hide": 2,
+        "description": "Hours from the end of the static VM trace to now; Compute panels shift their time range by it."
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": [],
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Needs attention",
+      "description": "Databases with status Watch or At risk: the growth_rate forecast reaches capacity within 60 days. The sparkline is the same count at each daily forecast run (DashRiskHistory). Green: none; amber: any. Databases under 30 days also turn Earliest full red.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashRiskHistory('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "NeedsAttention",
+              "text": "NeedsAttention",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#73BF69",
+                "value": null
+              },
+              {
+                "color": "#FADE2A",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^NeedsAttention$/"
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Earliest full",
+      "description": "Days until the first database reaches capacity (growth_rate forecast), named below the value. Sparkline: the same figure at each forecast run (DashRiskHistory). Red < 30 days, amber < 60.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 4,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashRiskHistory('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "EarliestDays",
+              "text": "EarliestDays",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#F2495C",
+                "value": null
+              },
+              {
+                "color": "#FADE2A",
+                "value": 30
+              },
+              {
+                "color": "#73BF69",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "range",
+              "options": {
+                "from": 91,
+                "to": 1000000,
+                "result": {
+                  "text": "> 90 days",
+                  "color": "#73BF69",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "suffix: d",
+          "displayName": "$hero"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 3
+    },
+    {
+      "type": "stat",
+      "title": "Storage used",
+      "description": "Total current size of the selected databases; sparkline over the last 90 days (DashFleetStorage).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 7,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashFleetStorage('${database:csv}', datetime(${__from:date:iso}), datetime(${__to:date:iso})) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "UsedGB",
+              "text": "UsedGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          },
+          "unit": "suffix: GB"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^UsedGB$/"
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "timeFrom": "90d",
+      "hideTimeOverride": true,
+      "id": 4
+    },
+    {
+      "type": "stat",
+      "title": "Capacity",
+      "description": "Total capacity of the selected databases; sparkline over the last 90 days, it steps up on capacity expansions (DashFleetStorage).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 10,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashFleetStorage('${database:csv}', datetime(${__from:date:iso}), datetime(${__to:date:iso})) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "CapacityGB",
+              "text": "CapacityGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#F2495C"
+          },
+          "unit": "suffix: GB"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^CapacityGB$/"
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "timeFrom": "90d",
+      "hideTimeOverride": true,
+      "id": 5
+    },
+    {
+      "type": "stat",
+      "title": "Growth / day",
+      "description": "Average daily growth of the selected databases over the last 30 days; sparkline per day (DashFleetGrowth).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 13,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashFleetGrowth('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "GrowthGB",
+              "text": "GrowthGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          },
+          "unit": "suffix: GB"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "mean"
+          ],
+          "fields": "/^GrowthGB$/"
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "timeFrom": "30d",
+      "hideTimeOverride": true,
+      "id": 6
+    },
+    {
+      "type": "stat",
+      "title": "In 90 days",
+      "description": "growth_rate forecast of total storage 90 days ahead and the change from today; sparkline: the forecast path (DashFleetForecast).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 16,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashFleetForecast('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "TotalGB",
+              "text": "TotalGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#FF9830"
+          },
+          "unit": "suffix: GB"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^TotalGB$/"
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": true,
+        "percentChangeColorMode": "inverted"
+      },
+      "id": 7
+    },
+    {
+      "type": "stat",
+      "title": "MAPE",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 2,
+        "x": 19,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashForecastAccuracy('${database:csv}', 1) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "MAPE",
+              "text": "MAPE",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#73BF69",
+                "value": null
+              },
+              {
+                "color": "#FADE2A",
+                "value": 5
+              },
+              {
+                "color": "#F2495C",
+                "value": 10
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^MAPE$/"
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 8
+    },
+    {
+      "type": "stat",
+      "title": "Pipeline age",
+      "description": "Hours since the last daily forecast run (06:00 UTC). Green < 30 h, red otherwise (a run was missed). Sparkline: the gap before each run (DashPipelineFreshness).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 21,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashPipelineFreshness() | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "HoursSinceRun",
+              "text": "HoursSinceRun",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#73BF69",
+                "value": null
+              },
+              {
+                "color": "#F2495C",
+                "value": 30
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "h"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^HoursSinceRun$/"
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "timeFrom": "30d",
+      "hideTimeOverride": true,
+      "id": 9
+    },
+    {
+      "type": "stat",
+      "title": "Databases",
+      "description": "One tile per database, most at risk first: current size, a 90-day sparkline, and background by status (green Healthy, amber Watch = full in < 60 days, red At risk = < 30 days) (DashDbTiles).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashDbTiles('${database:csv}', 90) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "DatabaseName",
+              "text": "DatabaseName",
+              "type": "string"
+            },
+            {
+              "selector": "Status",
+              "text": "Status",
+              "type": "string"
+            },
+            {
+              "selector": "SizeGB",
+              "text": "SizeGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "suffix: GB"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*Healthy.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "${__field.labels.DatabaseName}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*Watch.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FADE2A"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "${__field.labels.DatabaseName}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*At risk.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "${__field.labels.DatabaseName}"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "timeFrom": "90d",
+      "hideTimeOverride": true,
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "DatabaseName",
+              "Status"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ],
+      "id": 10
+    },
+    {
+      "type": "row",
+      "title": "Storage",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
+      "panels": [],
+      "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Storage by database",
+      "description": "Size per database, stacked: actual (solid) and growth_rate forecast (faint, dashed), against total capacity (dashed red). Where the stack meets the red line, the fleet as a whole is full (DashDbStack, DashFleetStorage).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashDbStack('${database:csv}', datetime(${__from:date:iso}), datetime(${__to:date:iso})) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "DatabaseName",
+              "text": "DatabaseName",
+              "type": "string"
+            },
+            {
+              "selector": "ActualGB",
+              "text": "ActualGB",
+              "type": "number"
+            },
+            {
+              "selector": "ForecastGB",
+              "text": "ForecastGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashFleetStorage('${database:csv}', datetime(${__from:date:iso}), datetime(${__to:date:iso})) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "CapacityGB",
+              "text": "CapacityGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "DatabaseName"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "A"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: GB",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 45,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "lineInterpolation": "linear",
+            "gradientMode": "opacity",
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "displayName": "${__field.labels.DatabaseName}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*telemetry.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9D7CF2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*crm.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E07FD6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*analytics.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*orders.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4FC4CF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*config.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A0A7B4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ForecastGB"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "mode": "normal",
+                  "group": "forecast"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 10
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": false,
+                  "viz": false
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "${__field.labels.DatabaseName} (forecast)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CapacityGB"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Capacity"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "mode": "none",
+                  "group": "A"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 12
+    },
+    {
+      "type": "timeseries",
+      "title": "Daily growth",
+      "description": "Size added per day by each database over the last 60 days, stacked (DashDbDailyGrowth). Tall single bars are one-off loads such as migrations.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashDbDailyGrowth('${database:csv}', 60) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "DatabaseName",
+              "text": "DatabaseName",
+              "type": "string"
+            },
+            {
+              "selector": "GrowthGB",
+              "text": "GrowthGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "DatabaseName"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: GB",
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 90,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "barAlignment": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "displayName": "${__field.labels.DatabaseName}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*telemetry.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9D7CF2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*crm.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E07FD6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*analytics.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*orders.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4FC4CF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*config.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A0A7B4"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "timeFrom": "60d",
+      "hideTimeOverride": true,
+      "id": 13
+    },
+    {
+      "type": "timeseries",
+      "title": "Most at risk: $hero",
+      "description": "The database closest to capacity in the selection (DashMostAtRisk). Actual size (the database's colour, gradient fill), growth_rate forecast with its 95% range (orange), capacity (dashed red) and predicted full date (red marker). Background bands: green < 75% of capacity, amber 75\u201390%, red > 90%. The dashed vertical line marks today (last actual day; the forecast starts there). Compare methods = On adds the decompose_30d forecast.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashDbSeries('${hero}', datetime(${__from:date:iso}), datetime(${__to:date:iso})) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "DatabaseName",
+              "text": "DatabaseName",
+              "type": "string"
+            },
+            {
+              "selector": "Zone75",
+              "text": "Zone75",
+              "type": "number"
+            },
+            {
+              "selector": "Zone90",
+              "text": "Zone90",
+              "type": "number"
+            },
+            {
+              "selector": "ZoneTop",
+              "text": "ZoneTop",
+              "type": "number"
+            },
+            {
+              "selector": "Actual",
+              "text": "Actual",
+              "type": "number"
+            },
+            {
+              "selector": "GrowthRate",
+              "text": "GrowthRate",
+              "type": "number"
+            },
+            {
+              "selector": "GrowthLower",
+              "text": "GrowthLower",
+              "type": "number"
+            },
+            {
+              "selector": "GrowthUpper",
+              "text": "GrowthUpper",
+              "type": "number"
+            },
+            {
+              "selector": "Decompose30d",
+              "text": "Decompose30d",
+              "type": "number"
+            },
+            {
+              "selector": "CapacityGB",
+              "text": "CapacityGB",
+              "type": "number"
+            },
+            {
+              "selector": "FullMarker",
+              "text": "FullMarker",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "exclude": {
+              "pattern": "${compare}"
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "renameByName": {},
+            "indexByName": {
+              "Timestamp": 0,
+              "DatabaseName": 1,
+              "Zone75": 2,
+              "Zone90": 3,
+              "ZoneTop": 4,
+              "Actual": 5,
+              "GrowthRate": 6,
+              "GrowthLower": 7,
+              "GrowthUpper": 8,
+              "Decompose30d": 9,
+              "CapacityGB": 10,
+              "FullMarker": 11
+            }
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "DatabaseName"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: GB",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*telemetry.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9D7CF2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*crm.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E07FD6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*analytics.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*orders.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4FC4CF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*config.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A0A7B4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Zone75"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 9
+              },
+              {
+                "id": "custom.gradientMode",
+                "value": "none"
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Zone90"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FADE2A"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 9
+              },
+              {
+                "id": "custom.gradientMode",
+                "value": "none"
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              },
+              {
+                "id": "custom.fillBelowTo",
+                "value": "Zone75"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ZoneTop"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 9
+              },
+              {
+                "id": "custom.gradientMode",
+                "value": "none"
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              },
+              {
+                "id": "custom.fillBelowTo",
+                "value": "Zone90"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Actual"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Actual"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 30
+              },
+              {
+                "id": "custom.gradientMode",
+                "value": "opacity"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GrowthRate"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Forecast"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GrowthUpper"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Forecast range"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 18
+              },
+              {
+                "id": "custom.fillBelowTo",
+                "value": "GrowthLower"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GrowthLower"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": false,
+                  "viz": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Decompose30d"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Forecast (decompose_30d)"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#C0D8FF"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    4,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CapacityGB"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Capacity"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FullMarker"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Predicted full date"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "always"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 14
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "min",
+            "max",
+            "lastNotNull"
+          ],
+          "width": 370
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 14
+    },
+    {
+      "type": "row",
+      "title": "Growth patterns",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 29
+      },
+      "panels": [],
+      "id": 15
+    },
+    {
+      "type": "table",
+      "title": "Growth by weekday",
+      "description": "Average daily growth (GB) by weekday per database, all history, one-off loads excluded (DashGrowthByWeekday). Each column is shaded in the database's colour on its own scale, so it shows that database's weekly pattern.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 9,
+        "x": 0,
+        "y": 30
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashGrowthByWeekday('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Weekday",
+              "text": "Weekday",
+              "type": "string"
+            },
+            {
+              "selector": "DatabaseName",
+              "text": "DatabaseName",
+              "type": "string"
+            },
+            {
+              "selector": "AvgGrowthGB",
+              "text": "AvgGrowthGB",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "rowField": "Weekday",
+            "columnField": "DatabaseName",
+            "valueField": "AvgGrowthGB",
+            "emptyValue": "null"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center",
+            "minWidth": 40,
+            "cellOptions": {
+              "type": "color-background",
+              "mode": "basic"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "suffix: GB",
+          "decimals": 2,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Weekday\\DatabaseName"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Day"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 55
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "telemetry"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "percentage",
+                  "steps": [
+                    {
+                      "color": "rgba(157, 124, 242, 0.15)",
+                      "value": null
+                    },
+                    {
+                      "color": "rgba(157, 124, 242, 0.3)",
+                      "value": 20
+                    },
+                    {
+                      "color": "rgba(157, 124, 242, 0.5)",
+                      "value": 40
+                    },
+                    {
+                      "color": "rgba(157, 124, 242, 0.7)",
+                      "value": 60
+                    },
+                    {
+                      "color": "rgba(157, 124, 242, 0.9)",
+                      "value": 80
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "crm"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "percentage",
+                  "steps": [
+                    {
+                      "color": "rgba(224, 127, 214, 0.15)",
+                      "value": null
+                    },
+                    {
+                      "color": "rgba(224, 127, 214, 0.3)",
+                      "value": 20
+                    },
+                    {
+                      "color": "rgba(224, 127, 214, 0.5)",
+                      "value": 40
+                    },
+                    {
+                      "color": "rgba(224, 127, 214, 0.7)",
+                      "value": 60
+                    },
+                    {
+                      "color": "rgba(224, 127, 214, 0.9)",
+                      "value": 80
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "analytics"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "percentage",
+                  "steps": [
+                    {
+                      "color": "rgba(87, 148, 242, 0.15)",
+                      "value": null
+                    },
+                    {
+                      "color": "rgba(87, 148, 242, 0.3)",
+                      "value": 20
+                    },
+                    {
+                      "color": "rgba(87, 148, 242, 0.5)",
+                      "value": 40
+                    },
+                    {
+                      "color": "rgba(87, 148, 242, 0.7)",
+                      "value": 60
+                    },
+                    {
+                      "color": "rgba(87, 148, 242, 0.9)",
+                      "value": 80
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "orders"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "percentage",
+                  "steps": [
+                    {
+                      "color": "rgba(79, 196, 207, 0.15)",
+                      "value": null
+                    },
+                    {
+                      "color": "rgba(79, 196, 207, 0.3)",
+                      "value": 20
+                    },
+                    {
+                      "color": "rgba(79, 196, 207, 0.5)",
+                      "value": 40
+                    },
+                    {
+                      "color": "rgba(79, 196, 207, 0.7)",
+                      "value": 60
+                    },
+                    {
+                      "color": "rgba(79, 196, 207, 0.9)",
+                      "value": 80
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "config"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "percentage",
+                  "steps": [
+                    {
+                      "color": "rgba(160, 167, 180, 0.15)",
+                      "value": null
+                    },
+                    {
+                      "color": "rgba(160, 167, 180, 0.3)",
+                      "value": 20
+                    },
+                    {
+                      "color": "rgba(160, 167, 180, 0.5)",
+                      "value": 40
+                    },
+                    {
+                      "color": "rgba(160, 167, 180, 0.7)",
+                      "value": 60
+                    },
+                    {
+                      "color": "rgba(160, 167, 180, 0.9)",
+                      "value": 80
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "id": 16
+    },
+    {
+      "type": "bargauge",
+      "title": "Utilization",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 7,
+        "x": 9,
+        "y": 30
+      },
+      "description": "Current size as % of capacity per database, most at risk first (DashCapacityTable). Green < 75%, amber < 90%, red above.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashCapacityTable('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "RiskRank",
+              "text": "RiskRank",
+              "type": "number"
+            },
+            {
+              "selector": "Database",
+              "text": "Database",
+              "type": "string"
+            },
+            {
+              "selector": "UsedPct",
+              "text": "UsedPct",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "RiskRank",
+                "desc": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "RiskRank": true
+            },
+            "renameByName": {}
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#73BF69",
+                "value": null
+              },
+              {
+                "color": "#FADE2A",
+                "value": 75
+              },
+              {
+                "color": "#F2495C",
+                "value": 90
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^UsedPct$/"
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "valueMode": "color",
+        "namePlacement": "left",
+        "showUnfilled": true,
+        "sizing": "auto",
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "maxVizHeight": 300
+      },
+      "id": 17
+    },
+    {
+      "type": "table",
+      "title": "Status",
+      "description": "Healthy: not full within 60 days. Watch: full in < 60 days. At risk: < 30 days. growth_rate forecast (DashCapacityTable).",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 30
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashCapacityTable('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "RiskRank",
+              "text": "RiskRank",
+              "type": "number"
+            },
+            {
+              "selector": "Database",
+              "text": "Database",
+              "type": "string"
+            },
+            {
+              "selector": "Status",
+              "text": "Status",
+              "type": "string"
+            },
+            {
+              "selector": "DaysUntilFullGrowthRate",
+              "text": "DaysUntilFullGrowthRate",
+              "type": "number"
+            },
+            {
+              "selector": "FullDate",
+              "text": "FullDate",
+              "type": "timestamp"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "RiskRank",
+                "desc": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "RiskRank": true
+            },
+            "renameByName": {
+              "DaysUntilFullGrowthRate": "Days",
+              "FullDate": "Full date"
+            },
+            "indexByName": {
+              "RiskRank": 0,
+              "Database": 1,
+              "Status": 2,
+              "DaysUntilFullGrowthRate": 3,
+              "FullDate": 4
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Database"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "telemetry": {
+                        "color": "#9D7CF2",
+                        "index": 0
+                      },
+                      "crm": {
+                        "color": "#E07FD6",
+                        "index": 1
+                      },
+                      "analytics": {
+                        "color": "#5794F2",
+                        "index": 2
+                      },
+                      "orders": {
+                        "color": "#4FC4CF",
+                        "index": 3
+                      },
+                      "config": {
+                        "color": "#A0A7B4",
+                        "index": 4
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Healthy": {
+                        "color": "#73BF69",
+                        "index": 0
+                      },
+                      "Watch": {
+                        "color": "#FADE2A",
+                        "index": 1
+                      },
+                      "At risk": {
+                        "color": "#F2495C",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "DaysUntilFullGrowthRate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: d"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "> 90 days",
+                        "color": "#73BF69",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#F2495C",
+                      "value": null
+                    },
+                    {
+                      "color": "#FADE2A",
+                      "value": 30
+                    },
+                    {
+                      "color": "#73BF69",
+                      "value": 60
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FullDate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time: YYYY-MM-DD"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "\u2014",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "id": 18
+    },
+    {
+      "type": "row",
+      "title": "Compute",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "panels": [],
+      "id": 19
+    },
+    {
+      "type": "table",
+      "title": "CPU by hour of day",
+      "description": "Average CPU (%) per VM by hour of day (UTC) over the 30-day trace (DashCpuByHour). Green to red on a 0\u2013100% scale: when is each VM busy. Click a VM in the chart or tiles below for its forecast.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 40
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashCpuByHour() | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "VmLabel",
+              "text": "VmLabel",
+              "type": "string"
+            },
+            {
+              "selector": "Hour",
+              "text": "Hour",
+              "type": "string"
+            },
+            {
+              "selector": "AvgCpu",
+              "text": "AvgCpu",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "rowField": "VmLabel",
+            "columnField": "Hour",
+            "valueField": "AvgCpu",
+            "emptyValue": "null"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center",
+            "minWidth": 40,
+            "cellOptions": {
+              "type": "color-background",
+              "mode": "gradient"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 100,
+          "color": {
+            "mode": "continuous-GrYlRd"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "VmLabel\\Hour"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "VM"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "links": [
+        {
+          "title": "VM CPU Forecast (per-VM drill-down)",
+          "url": "/d/vm-cpu-forecast"
+        }
+      ],
+      "id": 20
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU by VM",
+      "description": "Average CPU per VM in 4-hour steps over the static 30-day trace (DashVmFleetCpu). The panel's time range is shifted to the end of the trace ($vmshift), so it never goes empty. Click a series for that VM's forecast.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 14,
+        "x": 0,
+        "y": 52
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashVmFleetCpu(4h) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "VmLabel",
+              "text": "VmLabel",
+              "type": "string"
+            },
+            {
+              "selector": "AvgCpu",
+              "text": "AvgCpu",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "VmLabel"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "lineInterpolation": "linear",
+            "gradientMode": "opacity",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "displayName": "${__field.labels.VmLabel}",
+          "links": [
+            {
+              "title": "Open in VM CPU Forecast",
+              "url": "/d/vm-cpu-forecast?var-vm=${__field.labels.VmLabel}",
+              "targetBlank": false
+            }
+          ],
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "min",
+            "max",
+            "mean"
+          ],
+          "width": 300
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "VM CPU Forecast (per-VM drill-down)",
+          "url": "/d/vm-cpu-forecast"
+        }
+      ],
+      "timeFrom": "30d",
+      "timeShift": "${vmshift}",
+      "hideTimeOverride": true,
+      "id": 21
+    },
+    {
+      "type": "stat",
+      "title": "VM load",
+      "description": "Average CPU per VM over the trace, sparkline in 6-hour steps (DashVmFleetCpu). Green < 50%, amber < 80%, red above. Click a tile for that VM's forecast.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 10,
+        "x": 14,
+        "y": 52
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashVmFleetCpu(6h) | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "VmLabel",
+              "text": "VmLabel",
+              "type": "string"
+            },
+            {
+              "selector": "AvgCpu",
+              "text": "AvgCpu",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#73BF69",
+                "value": null
+              },
+              {
+                "color": "#FADE2A",
+                "value": 50
+              },
+              {
+                "color": "#F2495C",
+                "value": 80
+              }
+            ]
+          },
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percent",
+          "displayName": "${__field.labels.VmLabel}",
+          "links": [
+            {
+              "title": "Open in VM CPU Forecast",
+              "url": "/d/vm-cpu-forecast?var-vm=${__field.labels.VmLabel}",
+              "targetBlank": false
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "mean"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "VmLabel"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ],
+      "links": [
+        {
+          "title": "VM CPU Forecast (per-VM drill-down)",
+          "url": "/d/vm-cpu-forecast"
+        }
+      ],
+      "timeFrom": "30d",
+      "timeShift": "${vmshift}",
+      "hideTimeOverride": true,
+      "id": 22
+    },
+    {
+      "type": "row",
+      "title": "Pipeline",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 62
+      },
+      "panels": [],
+      "id": 23
+    },
+    {
+      "type": "barchart",
+      "title": "Forecast runs",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 14,
+        "x": 0,
+        "y": 63
+      },
+      "description": "Rows written by each daily forecast run, per result table (DashPipelineRuns). A run missing a table, or with fewer rows than usual, points to a failed step.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashPipelineRuns() | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "RunId",
+              "text": "RunId",
+              "type": "string"
+            },
+            {
+              "selector": "CpuRows",
+              "text": "CpuRows",
+              "type": "number"
+            },
+            {
+              "selector": "DbRows",
+              "text": "DbRows",
+              "type": "number"
+            },
+            {
+              "selector": "CapacityRows",
+              "text": "CapacityRows",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "renameByName": {
+              "CpuRows": "CpuForecastResults",
+              "DbRows": "DbForecastResults",
+              "CapacityRows": "DbCapacityResults"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "gradientMode": "opacity",
+            "lineWidth": 0,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "RunId",
+        "orientation": "auto",
+        "stacking": "normal",
+        "showValue": "auto",
+        "barWidth": 0.6,
+        "groupWidth": 0.7,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 24
+    },
+    {
+      "type": "table",
+      "title": "Capacity expansions",
+      "description": "Days on which a database's capacity changed: the simulator raises it by 50% once size passes 90% (DashCapacityExpansions). Empty until the first expansion.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "adx-forecastdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 10,
+        "x": 14,
+        "y": 63
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "/v1/rest/query",
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashCapacityExpansions('${database:csv}') | project Row = pack_all()\"}",
+            "headers": [],
+            "params": []
+          },
+          "root_selector": "$append([], Tables[0].Rows.$[0])",
+          "columns": [
+            {
+              "selector": "Timestamp",
+              "text": "Timestamp",
+              "type": "timestamp"
+            },
+            {
+              "selector": "Database",
+              "text": "Database",
+              "type": "string"
+            },
+            {
+              "selector": "FromGB",
+              "text": "FromGB",
+              "type": "number"
+            },
+            {
+              "selector": "ToGB",
+              "text": "ToGB",
+              "type": "number"
+            },
+            {
+              "selector": "UsedPctBefore",
+              "text": "UsedPctBefore",
+              "type": "number"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "renameByName": {
+              "Timestamp": "Date",
+              "FromGB": "From",
+              "ToGB": "To",
+              "UsedPctBefore": "Used before"
+            },
+            "indexByName": {
+              "Timestamp": 0,
+              "Database": 1,
+              "FromGB": 2,
+              "ToGB": 3,
+              "UsedPctBefore": 4
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "No capacity expansions yet"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Timestamp"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time: YYYY-MM-DD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FromGB"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: GB"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ToGB"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: GB"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "UsedPctBefore"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "id": 25
+    },
+    {
+      "type": "row",
+      "title": "Capacity table",
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 70
+      },
+      "panels": [
+        {
+          "type": "table",
+          "title": "Capacity",
+          "description": "Per database, most at risk first: size, capacity, % used, average growth per day over the last 30 days, growth_rate forecast at +30/+60/+90 days and days to full (DashCapacityTable). Compare methods = On adds days to full from decompose_30d.",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 68
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "yesoreyeram-infinity-datasource",
+                "uid": "adx-forecastdb"
+              },
+              "type": "json",
+              "source": "url",
+              "format": "table",
+              "parser": "backend",
+              "url": "/v1/rest/query",
+              "url_options": {
+                "method": "POST",
+                "body_type": "raw",
+                "body_content_type": "application/json",
+                "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashCapacityTable('${database:csv}') | project Row = pack_all()\"}",
+                "headers": [],
+                "params": []
+              },
+              "root_selector": "$append([], Tables[0].Rows.$[0])",
+              "columns": [
+                {
+                  "selector": "RiskRank",
+                  "text": "RiskRank",
+                  "type": "number"
+                },
+                {
+                  "selector": "Database",
+                  "text": "Database",
+                  "type": "string"
+                },
+                {
+                  "selector": "Status",
+                  "text": "Status",
+                  "type": "string"
+                },
+                {
+                  "selector": "SizeGB",
+                  "text": "SizeGB",
+                  "type": "number"
+                },
+                {
+                  "selector": "CapacityGB",
+                  "text": "CapacityGB",
+                  "type": "number"
+                },
+                {
+                  "selector": "UsedPct",
+                  "text": "UsedPct",
+                  "type": "number"
+                },
+                {
+                  "selector": "AvgDailyGrowthGB",
+                  "text": "AvgDailyGrowthGB",
+                  "type": "number"
+                },
+                {
+                  "selector": "Forecast30d",
+                  "text": "Forecast30d",
+                  "type": "number"
+                },
+                {
+                  "selector": "Forecast60d",
+                  "text": "Forecast60d",
+                  "type": "number"
+                },
+                {
+                  "selector": "Forecast90d",
+                  "text": "Forecast90d",
+                  "type": "number"
+                },
+                {
+                  "selector": "DaysUntilFullGrowthRate",
+                  "text": "DaysUntilFullGrowthRate",
+                  "type": "number"
+                },
+                {
+                  "selector": "DaysUntilFullDecompose30d",
+                  "text": "DaysUntilFullDecompose30d",
+                  "type": "number"
+                }
+              ],
+              "filters": [],
+              "computed_columns": []
+            }
+          ],
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "exclude": {
+                  "pattern": "${compare}"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "RiskRank",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "RiskRank": true
+                },
+                "renameByName": {
+                  "SizeGB": "Size",
+                  "CapacityGB": "Capacity",
+                  "UsedPct": "% used",
+                  "AvgDailyGrowthGB": "Growth/day",
+                  "Forecast30d": "+30 days",
+                  "Forecast60d": "+60 days",
+                  "Forecast90d": "+90 days",
+                  "DaysUntilFullGrowthRate": "Days to full",
+                  "DaysUntilFullDecompose30d": "Days (decompose)"
+                },
+                "indexByName": {
+                  "RiskRank": 0,
+                  "Database": 1,
+                  "Status": 2,
+                  "SizeGB": 3,
+                  "CapacityGB": 4,
+                  "UsedPct": 5,
+                  "AvgDailyGrowthGB": 6,
+                  "Forecast30d": 7,
+                  "Forecast60d": 8,
+                  "Forecast90d": 9,
+                  "DaysUntilFullGrowthRate": 10,
+                  "DaysUntilFullDecompose30d": 11
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Database"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 100
+                  },
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "value",
+                        "options": {
+                          "telemetry": {
+                            "color": "#9D7CF2",
+                            "index": 0
+                          },
+                          "crm": {
+                            "color": "#E07FD6",
+                            "index": 1
+                          },
+                          "analytics": {
+                            "color": "#5794F2",
+                            "index": 2
+                          },
+                          "orders": {
+                            "color": "#4FC4CF",
+                            "index": 3
+                          },
+                          "config": {
+                            "color": "#A0A7B4",
+                            "index": 4
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "color-text"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Status"
+                },
+                "properties": [
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "value",
+                        "options": {
+                          "Healthy": {
+                            "color": "#73BF69",
+                            "index": 0
+                          },
+                          "Watch": {
+                            "color": "#FADE2A",
+                            "index": 1
+                          },
+                          "At risk": {
+                            "color": "#F2495C",
+                            "index": 2
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "color-background",
+                      "mode": "basic"
+                    }
+                  },
+                  {
+                    "id": "custom.align",
+                    "value": "center"
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 95
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "SizeGB"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GB"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 92
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "CapacityGB"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GB"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 92
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Forecast30d"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GB"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 92
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Forecast60d"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GB"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 92
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Forecast90d"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GB"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 92
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "UsedPct"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percent"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  },
+                  {
+                    "id": "min",
+                    "value": 0
+                  },
+                  {
+                    "id": "max",
+                    "value": 100
+                  },
+                  {
+                    "id": "thresholds",
+                    "value": {
+                      "mode": "absolute",
+                      "steps": [
+                        {
+                          "color": "#73BF69",
+                          "value": null
+                        },
+                        {
+                          "color": "#FADE2A",
+                          "value": 75
+                        },
+                        {
+                          "color": "#F2495C",
+                          "value": 90
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "thresholds"
+                    }
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "gauge",
+                      "mode": "gradient",
+                      "valueDisplayMode": "text"
+                    }
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 150
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "AvgDailyGrowthGB"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GB"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 2
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 100
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "DaysUntilFullGrowthRate"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: days"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  },
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "special",
+                        "options": {
+                          "match": "null",
+                          "result": {
+                            "text": "> 90 days",
+                            "color": "#73BF69",
+                            "index": 0
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "color-text"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "thresholds"
+                    }
+                  },
+                  {
+                    "id": "thresholds",
+                    "value": {
+                      "mode": "absolute",
+                      "steps": [
+                        {
+                          "color": "#F2495C",
+                          "value": null
+                        },
+                        {
+                          "color": "#FADE2A",
+                          "value": 30
+                        },
+                        {
+                          "color": "#73BF69",
+                          "value": 60
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 100
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "DaysUntilFullDecompose30d"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: days"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  },
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "special",
+                        "options": {
+                          "match": "null",
+                          "result": {
+                            "text": "> 90 days",
+                            "color": "#73BF69",
+                            "index": 0
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "color-text"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "thresholds"
+                    }
+                  },
+                  {
+                    "id": "thresholds",
+                    "value": {
+                      "mode": "absolute",
+                      "steps": [
+                        {
+                          "color": "#F2495C",
+                          "value": null
+                        },
+                        {
+                          "color": "#FADE2A",
+                          "value": 30
+                        },
+                        {
+                          "color": "#73BF69",
+                          "value": 60
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 160
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "md",
+            "footer": {
+              "show": false,
+              "reducer": [
+                "sum"
+              ],
+              "fields": ""
+            }
+          },
+          "id": 27
+        }
+      ],
+      "id": 26
+    },
+    {
+      "type": "row",
+      "title": "All databases",
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 71
+      },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "$database",
+          "description": "One chart per selected database, most at risk first (DashDbSeries): actual, growth_rate forecast with range, capacity and predicted full date.",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "adx-forecastdb"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 69
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "yesoreyeram-infinity-datasource",
+                "uid": "adx-forecastdb"
+              },
+              "type": "json",
+              "source": "url",
+              "format": "table",
+              "parser": "backend",
+              "url": "/v1/rest/query",
+              "url_options": {
+                "method": "POST",
+                "body_type": "raw",
+                "body_content_type": "application/json",
+                "data": "{\"db\": \"ForecastDB\", \"csl\": \"DashDbSeries('${database:csv}', datetime(${__from:date:iso}), datetime(${__to:date:iso})) | project Row = pack_all()\"}",
+                "headers": [],
+                "params": []
+              },
+              "root_selector": "$append([], Tables[0].Rows.$[0])",
+              "columns": [
+                {
+                  "selector": "Timestamp",
+                  "text": "Timestamp",
+                  "type": "timestamp"
+                },
+                {
+                  "selector": "DatabaseName",
+                  "text": "DatabaseName",
+                  "type": "string"
+                },
+                {
+                  "selector": "Zone75",
+                  "text": "Zone75",
+                  "type": "number"
+                },
+                {
+                  "selector": "Zone90",
+                  "text": "Zone90",
+                  "type": "number"
+                },
+                {
+                  "selector": "ZoneTop",
+                  "text": "ZoneTop",
+                  "type": "number"
+                },
+                {
+                  "selector": "Actual",
+                  "text": "Actual",
+                  "type": "number"
+                },
+                {
+                  "selector": "GrowthRate",
+                  "text": "GrowthRate",
+                  "type": "number"
+                },
+                {
+                  "selector": "GrowthLower",
+                  "text": "GrowthLower",
+                  "type": "number"
+                },
+                {
+                  "selector": "GrowthUpper",
+                  "text": "GrowthUpper",
+                  "type": "number"
+                },
+                {
+                  "selector": "Decompose30d",
+                  "text": "Decompose30d",
+                  "type": "number"
+                },
+                {
+                  "selector": "CapacityGB",
+                  "text": "CapacityGB",
+                  "type": "number"
+                },
+                {
+                  "selector": "FullMarker",
+                  "text": "FullMarker",
+                  "type": "number"
+                }
+              ],
+              "filters": [],
+              "computed_columns": []
+            }
+          ],
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "exclude": {
+                  "pattern": "${compare}"
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "renameByName": {},
+                "indexByName": {
+                  "Timestamp": 0,
+                  "DatabaseName": 1,
+                  "Zone75": 2,
+                  "Zone90": 3,
+                  "ZoneTop": 4,
+                  "Actual": 5,
+                  "GrowthRate": 6,
+                  "GrowthLower": 7,
+                  "GrowthUpper": 8,
+                  "Decompose30d": 9,
+                  "CapacityGB": 10,
+                  "FullMarker": 11
+                }
+              }
+            },
+            {
+              "id": "partitionByValues",
+              "options": {
+                "fields": [
+                  "DatabaseName"
+                ],
+                "keepFields": false,
+                "naming": {
+                  "asLabels": true
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "suffix: GB",
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "lineInterpolation": "linear",
+                "gradientMode": "none",
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*telemetry.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#9D7CF2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*crm.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#E07FD6"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*analytics.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*orders.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#4FC4CF"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*config.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#A0A7B4"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Zone75"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 9
+                  },
+                  {
+                    "id": "custom.gradientMode",
+                    "value": "none"
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Zone90"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FADE2A"
+                    }
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 9
+                  },
+                  {
+                    "id": "custom.gradientMode",
+                    "value": "none"
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Zone75"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "ZoneTop"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 9
+                  },
+                  {
+                    "id": "custom.gradientMode",
+                    "value": "none"
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Zone90"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Actual"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "Actual"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 30
+                  },
+                  {
+                    "id": "custom.gradientMode",
+                    "value": "opacity"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "GrowthRate"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "Forecast"
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash",
+                      "dash": [
+                        10,
+                        6
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "GrowthUpper"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "Forecast range"
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 18
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "GrowthLower"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "GrowthLower"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": false,
+                      "viz": false
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Decompose30d"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "Forecast (decompose_30d)"
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#C0D8FF"
+                    }
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash",
+                      "dash": [
+                        4,
+                        6
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "CapacityGB"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "Capacity"
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash",
+                      "dash": [
+                        10,
+                        10
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "FullMarker"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "Predicted full date"
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "points"
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "always"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 14
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": false,
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "repeat": "database",
+          "repeatDirection": "h",
+          "maxPerRow": 2,
+          "id": 29
+        }
+      ],
+      "id": 28
+    },
+    {
+      "type": "row",
+      "title": "About these forecasts",
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 72
+      },
+      "panels": [
+        {
+          "type": "text",
+          "title": "",
+          "gridPos": {
+            "h": 6,
+            "w": 24,
+            "x": 0,
+            "y": 70
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "- **Forecast:** growth_rate \u2014 a trend fitted to each database's daily growth (one-off loads such as migrations ignored), extended 90 days. **Forecast range** is its 95% interval. **Compare methods = On** adds decompose_30d. Method comparison and backtests: README, Phase 3.\n- **Status:** At risk = full in < 30 days, Watch = < 60 days, Healthy otherwise. **Needs attention** = Watch + At risk.\n- **Forecast error:** MAPE of a 30-day growth_rate backtest (rolling origin). **Pipeline age:** hours since the last forecast run (daily, 06:00 UTC).\n- **Compute** uses a fixed 30-day Azure Public Dataset V2 trace; its panels shift their time range to the trace, so they never go empty. Per-VM forecasts: *VM CPU Forecast*.\n- **Capacity expansion** (simulated data): at 90% used, capacity is raised by 50%. **Alert:** *Database full within 30 days*."
+          },
+          "id": 31
+        }
+      ],
+      "id": 30
+    }
+  ]
+}
