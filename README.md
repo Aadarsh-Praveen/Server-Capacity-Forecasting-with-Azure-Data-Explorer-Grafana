@@ -7,6 +7,14 @@ This project forecasts VM CPU utilization and database storage growth with KQL t
 
 ![Database Capacity dashboard](docs/images/database-capacity-overview.png)
 
+**Highlights**
+- Forecasts storage exhaustion 54 days ahead, with a 0.30% backtest MAPE at 30 days.
+- A daily GitHub Actions pipeline stores every forecast and scores it against the actuals that arrive later.
+- Calibrated CPU forecast bands: 94.2% coverage of held-out hours, against 83.9% for naive in-sample bands.
+- Dashboards, data source and alerts are all provisioned as code, and it runs for $0.
+
+**Stack:** Azure Data Explorer (KQL) · Python · GitHub Actions · Grafana · Docker · Entra ID
+
 ## Contents
 - [Architecture](#architecture)
 - [Key results](#key-results)
@@ -58,7 +66,7 @@ flowchart LR
 3. Grafana calls one stored function per panel. The dashboards hold no query logic, and the repository holds no secrets: Grafana and the pipeline read credentials from `.env` and GitHub secrets.
 
 ## Key results
-**The storage forecast flags telemetry 54 days ahead.** telemetry is at 546 of 800 GB (68%). The growth_rate forecast has it full on **2027-01-26, 54 days out**, which matches the about 54 days the data generator's own formula gives. Linear methods (decompose, line fit) said 63–73 days, because they miss accelerating growth. The dashboard marks it *Watch* (< 60 days), and the alert fires for each database once it drops below 30 days.
+**Ground-truth test: growth_rate recovers the known answer.** Because the database sizes are synthetic, the true time to full is known: the generator's own formula puts telemetry about 54 days from full. growth_rate recovers it, while linear methods (decompose, line fit) say 63–73 days because they miss accelerating growth. As of 2026-12-03, telemetry is at 546 of 800 GB (68%), and growth_rate has it full on **2027-01-26, 54 days out**. (The pipeline updates these figures daily.) The dashboard marks it *Watch* (< 60 days), and the alert fires for each database once it drops below 30 days.
 
 **Database size: backtest (mean across 5 databases).** Training on history, scoring on held-out days ([full ranking](docs/forecasting.md#database-size-method-and-backtest)):
 
@@ -79,7 +87,9 @@ flowchart LR
 
 The 31–90-day figure is mostly one event: crm's one-off 85 GB migration load. Without crm it is about 2.7%.
 
-**VM CPU: decompose (auto seasonality, avg trend).** On a 3-day holdout it has a mean MAE of 4.19 points, against 5.32 for "repeat last day", and it beats that baseline on 9 of 10 VMs ([details](docs/forecasting.md#cpu-method-and-backtest)).
+**VM CPU: decompose (auto seasonality, avg trend).** On a 3-day holdout it has a mean MAE of 4.19 points, against 5.32 for "repeat last day", and it beats that baseline on 9 of 10 VMs ([details](docs/forecasting.md#cpu-method-and-backtest)). The dashboard's Compute row shows the real Azure traces it works from: average CPU by hour of day for each VM, CPU over the 30-day trace, and average load per VM.
+
+![Compute row: CPU by hour of day, CPU by VM, VM load](docs/images/compute-cpu-by-hour.png)
 
 **Band coverage.** The 95% CPU band is sized from out-of-sample backtest error, and it covers **94.2%** of held-out hours. A band built from in-sample residuals covered only 83.9% (as low as 28% on one VM).
 
@@ -157,7 +167,7 @@ You need Docker, Python 3.10+, an ADX cluster (the free cluster works) and two E
 ## Cost
 Running cost is $0:
 - **Azure Data Explorer:** the free cluster; the whole dataset is a few MB.
-- **GitHub Actions:** one short job a day (the latest manual run took 34 seconds), free for public repositories.
+- **GitHub Actions:** one short job a day (under a minute), free for public repositories.
 - **Grafana:** the OSS image, running locally in Docker.
 - **Entra ID:** the app registrations cost nothing.
 
@@ -179,3 +189,6 @@ Running cost is $0:
 
 ## License
 [MIT](LICENSE)
+
+## Author
+Aadarsh Praveen
