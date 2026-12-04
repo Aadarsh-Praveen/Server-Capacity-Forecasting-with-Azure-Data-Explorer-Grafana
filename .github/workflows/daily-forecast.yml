@@ -11,7 +11,7 @@ name: Daily forecast
 
 on:
   schedule:
-    - cron: "0 6 * * *"   # 06:00 UTC every day
+    - cron: "17 6 * * *"  # 06:17 UTC every day (off the hour: GitHub delays or drops top-of-hour schedules under load)
   workflow_dispatch:
     inputs:
       dry_run:

@@ -60,7 +60,7 @@ Run these files in the ADX web UI as database admin, **one command at a time** (
    ```
 
 ## 5. Daily pipeline on GitHub Actions
-`.github/workflows/daily-forecast.yml` runs `scripts/daily_pipeline.py` at 06:00 UTC and on manual trigger. Create these under **Settings → Secrets and variables → Actions → Secrets**, with the same values as in `.env`:
+`.github/workflows/daily-forecast.yml` runs `scripts/daily_pipeline.py` at 06:17 UTC (off the hour, so GitHub's scheduler starts it more reliably) and on manual trigger. Create these under **Settings → Secrets and variables → Actions → Secrets**, with the same values as in `.env`:
 
 | Secret | Used for |
 |---|---|

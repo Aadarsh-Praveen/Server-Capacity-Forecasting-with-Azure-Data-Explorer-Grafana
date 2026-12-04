@@ -7,7 +7,7 @@ A daily pipeline runs the forecast functions ([forecasting.md](forecasting.md)) 
 
 ```mermaid
 flowchart LR
-    GH["GitHub Actions<br/>daily 06:00 UTC + manual"] --> P["scripts/daily_pipeline.py"]
+    GH["GitHub Actions<br/>daily 06:17 UTC + manual"] --> P["scripts/daily_pipeline.py"]
     P --> S["1. simulate_new_data.py<br/>next DbSize days → today"]
     S -- "Ingestor app<br/>(queued, tagged per day)" --> DB[("DbSize")]
     P --> W["2. wait until new<br/>DbSize rows land"]
@@ -28,7 +28,7 @@ flowchart LR
 | `scripts/run_forecasts.py` | Runs `ForecastVmCpu()`, `ForecastDbSize(90, "both")` and `DbDaysUntilFull(90, "both")`, keeps the forecast rows, adds `RunId` and `GeneratedAt`, ingests them and prints row counts. |
 | `scripts/daily_pipeline.py` | Simulate, then wait for the new rows to land (up to 15 min by default), then run the forecasts. |
 | `scripts/adx_common.py` | Shared Viewer and Ingestor clients and tagged CSV ingestion. |
-| `.github/workflows/daily-forecast.yml` | Runs the pipeline daily at 06:00 UTC and on manual trigger. The manual trigger takes `dry_run` and `force_forecast` inputs. |
+| `.github/workflows/daily-forecast.yml` | Runs the pipeline daily at 06:17 UTC and on manual trigger. The manual trigger takes `dry_run` and `force_forecast` inputs. |
 
 **Each run writes:**
 

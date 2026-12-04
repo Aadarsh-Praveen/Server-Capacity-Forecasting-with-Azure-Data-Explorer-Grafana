@@ -31,7 +31,7 @@ flowchart LR
         RES[("Forecast result tables<br/>append-only, one RunId per day")]
         DASH["Dashboard + accuracy functions<br/>(all query logic in KQL)"]
     end
-    subgraph gha["GitHub Actions · daily 06:00 UTC"]
+    subgraph gha["GitHub Actions · daily 06:17 UTC"]
         PIPE["daily_pipeline.py<br/>simulate next day → run forecasts"]
     end
     subgraph graf["Grafana OSS in Docker"]
@@ -136,7 +136,7 @@ You need Docker, Python 3.10+, an ADX cluster (the free cluster works) and two E
 
 ## Project structure
 ```
-├── .github/workflows/daily-forecast.yml   # daily pipeline (06:00 UTC + manual)
+├── .github/workflows/daily-forecast.yml   # daily pipeline (06:17 UTC + manual)
 ├── data/                                  # git-ignored except the pinned VM picks and trace anchor
 ├── docs/                                  # setup, methods and backtests, pipeline, dashboards, images
 ├── grafana/
