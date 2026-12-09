@@ -121,8 +121,8 @@ This makes size a quadratic that can follow accelerating growth, but a single ju
 
 Live accuracy starts the day after the first stored run and grows by one scored day per run per day. A bucket of 8–30 days needs runs that are at least 8 days old, and 31–90 days needs runs at least 31 days old. Until then, the dashboard says so instead of drawing a misleading chart.
 
-### Rolling-origin backtest (2026-12-04)
-growth_rate, 30 origins, all 5 databases.
+### Rolling-origin backtest (as of 2026-12-03)
+growth_rate, 30 origins, all 5 databases, as of 2026-12-03. The rolling window moves daily; see the [README](../README.md#key-results) for the current values.
 
 | Horizon | MAPE | Evaluated points |
 |---|---|---|

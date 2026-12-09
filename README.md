@@ -5,6 +5,8 @@
 
 This project forecasts VM CPU utilization and database storage growth with KQL time-series functions in Azure Data Explorer. A scheduled GitHub Actions pipeline precomputes the forecasts every day, and a Grafana operations dashboard, provisioned as code, shows them. For every database it answers two questions: when will it run out of space, and how far can the forecast be trusted?
 
+**Project status:** complete. The daily pipeline keeps running and keeps adding to the live accuracy record.
+
 ![Database Capacity dashboard](docs/images/database-capacity-overview.png)
 
 **Highlights**
@@ -66,7 +68,7 @@ flowchart LR
 3. Grafana calls one stored function per panel. The dashboards hold no query logic, and the repository holds no secrets: Grafana and the pipeline read credentials from `.env` and GitHub secrets.
 
 ## Key results
-**Ground-truth test: growth_rate recovers the known answer.** Because the database sizes are synthetic, the true time to full is known: the generator's own formula puts telemetry about 54 days from full. growth_rate recovers it, while linear methods (decompose, line fit) say 63–73 days because they miss accelerating growth. As of 2026-12-03, telemetry is at 546 of 800 GB (68%), and growth_rate has it full on **2027-01-26, 54 days out**. (The pipeline updates these figures daily.) The dashboard marks it *Watch* (< 60 days), and the alert fires for each database once it drops below 30 days.
+**Ground-truth test: growth_rate recovers the known answer.** Because the database sizes are synthetic, the true time to full is known: at the first run (2026-12-03) the generator's own formula put telemetry about 54 days from full, around 2027-01-26. growth_rate recovered it (54 days), while linear methods (decompose, line fit) said 63–73 days because they miss accelerating growth. Across the six daily runs since, its predicted full date has stayed within 2027-01-25 to 2027-01-27. As of 2026-12-08, telemetry is at 567 of 800 GB (70.9%), and growth_rate has it full on **2027-01-26, 49 days out**. (The pipeline updates these figures daily.) The dashboard marks it *Watch* (< 60 days), and the alert fires for each database once it drops below 30 days.
 
 **Database size: backtest (mean across 5 databases).** Training on history, scoring on held-out days ([full ranking](docs/forecasting.md#database-size-method-and-backtest)):
 
@@ -77,15 +79,15 @@ flowchart LR
 | decompose, last 30 days | 0.73% | 10.6% |
 | fit_poly2 (quadratic), last 30 days | 0.54% | 53.9% |
 
-**Error grows with the horizon.** Rolling-origin backtest, 30 origins:
+**Error grows with the horizon.** Rolling-origin backtest, 30 origins (as of 2026-12-08; the rolling window moves daily):
 
 | Horizon | MAPE | Points |
 |---|---|---|
-| 1–7 days | 0.32% | 1,050 |
-| 8–30 days | 1.28% | 3,450 |
-| 31–90 days | 8.92% | 9,000 |
+| 1–7 days | 0.29% | 1,050 |
+| 8–30 days | 2.01% | 3,450 |
+| 31–90 days | 9.19% | 9,000 |
 
-The 31–90-day figure is mostly one event: crm's one-off 85 GB migration load. Without crm it is about 2.7%.
+The longer-horizon figures are mostly one event: crm's one-off 85 GB migration load. Without crm they are 0.72% (8–30 days) and 2.62% (31–90 days).
 
 **VM CPU: decompose (auto seasonality, avg trend).** On a 3-day holdout it has a mean MAE of 4.19 points, against 5.32 for "repeat last day", and it beats that baseline on 9 of 10 VMs ([details](docs/forecasting.md#cpu-method-and-backtest)). The dashboard's Compute row shows the real Azure traces it works from: average CPU by hour of day for each VM, CPU over the 30-day trace, and average load per VM.
 
@@ -94,6 +96,8 @@ The 31–90-day figure is mostly one event: crm's one-off 85 GB migration load. 
 **Band coverage.** The 95% CPU band is sized from out-of-sample backtest error, and it covers **94.2%** of held-out hours. A band built from in-sample residuals covered only 83.9% (as low as 28% on one VM).
 
 **Live accuracy.** Every daily run is kept, so the dashboard's **Accuracy** row scores the stored forecasts against the actuals that arrive later. It shows MAPE by run, MAPE by horizon, and the share of actuals inside the band. This record builds up from the first run on 2026-12-03, and the dashboard labels it separately from the backtest.
+
+Early live results (6 daily runs, 2026-12-03 to 2026-12-08): **0.13% MAPE at 1–7 days** over 75 scored points, with **97%** of actuals inside the 95% band. That is consistent with the 0.29% backtest at the same horizon. The sample is small and the horizons are short (at most 5 days so far); the 8–30-day and 31–90-day buckets fill in over the coming weeks.
 
 ![Accuracy row](docs/images/accuracy-row.png)
 
@@ -118,7 +122,7 @@ The 31–90-day figure is mostly one event: crm's one-off 85 GB migration load. 
   - Past forecasts are kept, which is what makes live accuracy tracking possible.
 
   Runs are idempotent per UTC day, and the pipeline uses two least-privilege apps (Viewer queries, Ingestor ingests). [More](docs/pipeline.md)
-- **Simulated capacity expansion.** When a database passes 90% of its capacity, the simulator raises the capacity by 50% from that day on, as an operator would. This keeps the data realistic as the simulation runs for months. It also exercises the dashboard's step-changing risk zones and its *Capacity expansions* panel. telemetry's first expansion is due on 2027-01-09.
+- **Simulated capacity expansion.** When a database passes 90% of its capacity, the simulator raises the capacity by 50% from that day on, as an operator would. This keeps the data realistic as the simulation runs for months. It also exercises the dashboard's step-changing risk zones and its *Capacity expansions* panel. The first expansion, telemetry passing 90% of its 800 GB, is forecast for around 2027-01-09 (to 1,200 GB). Until then the *Capacity expansions* panel stays empty by design.
 - **Logic in KQL, not in dashboard JSON.** Every panel is a one-line call such as `DashDbSeries('${database:csv}', from, to)`. The functions are versioned in `kql/` and testable on their own, and the dashboards stay thin.
 
 ## How to run
@@ -167,7 +171,7 @@ You need Docker, Python 3.10+, an ADX cluster (the free cluster works) and two E
 ## Cost
 Running cost is $0:
 - **Azure Data Explorer:** the free cluster; the whole dataset is a few MB.
-- **GitHub Actions:** one short job a day (under a minute), free for public repositories.
+- **GitHub Actions:** one short job a day (about a minute), free for public repositories.
 - **Grafana:** the OSS image, running locally in Docker.
 - **Entra ID:** the app registrations cost nothing.
 
